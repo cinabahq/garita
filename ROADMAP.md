@@ -378,7 +378,7 @@ Dos defectos reproducidos antes de tocarlos y medidos contra las quince
 configuraciones reales; ninguna cambia de veredicto.
 
 - [x] **La propuesta de `--proponer-exenciones` no era literal** —
-  `cli.py`, *alta*. `casa_ruta` lee «[», «*» y «?» como comodines y la
+  `cli.py`, *alta*, *saldado en **v1.3.0***. `casa_ruta` lee «[», «*» y «?» como comodines y la
   propuesta emitía la ruta tal cual: `app/[id]/conf.env` casa
   `app/i/conf.env` y NO casa su propio archivo. Pegada, exentaba en
   silencio a un vecino, dejaba el hallazgo en pie y no salía como exención
@@ -388,7 +388,7 @@ configuraciones reales; ninguna cambia de veredicto.
   239 casan su archivo y sólo ése. `casa_ruta` no se toca: hay
   configuraciones que usan clases de caracteres a propósito.
 - [x] **Una clave mal escrita se ignoraba sin rastro** — `config.py`,
-  *alta* dentro de una exención. `detector: clabe` —en singular— dejaba la
+  *alta* dentro de una exención, *saldado en **v1.3.0***. `detector: clabe` —en singular— dejaba la
   exención sin acotar: tapaba la llave privada del mismo archivo con
   código 0. Ahora es código 2, igual que `detectores: []`. En el primer
   nivel (`fallar_en_avisos: true` aprobaba con 0 el build que pidió
