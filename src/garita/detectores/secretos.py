@@ -157,6 +157,8 @@ PATRONES: list[tuple[str, re.Pattern[str], str, str]] = [
     ),
 ]
 
+ETIQUETAS_SECRETOS = frozenset(p[0] for p in PATRONES) | {"asignacion_sospechosa"}
+
 # Valores que a todas luces son marcadores de posición. Marcarlos empuja a la
 # gente a poner algo «más realista» en la documentación, que es peor: la
 # documentación se copia tal cual.

@@ -145,7 +145,9 @@ def filtrar_por_ruta(h: Hallazgo, rel: str) -> Hallazgo | None:
                 "valor es inventado, exenta el archivo con ese motivo; si "
                 "es real, es una fuga con instrucciones de uso.")
     elif Path(rel).name in ARCHIVOS_DE_REGISTRO_PUBLICO:
-        return None
+        from .detectores.secretos import ETIQUETAS_SECRETOS
+        if h.detector not in ETIQUETAS_SECRETOS:
+            return None
     return h
 
 # Formatos que no contienen datos aunque sean texto: tipografías vectoriales,

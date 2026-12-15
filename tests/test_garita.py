@@ -3034,6 +3034,15 @@ class RegresionesDelHistorial(unittest.TestCase):
     proyectos reales (requests: 307 antes de esto, 5 después). El pasado de
     un repo grande es un muestrario de layouts que ya no se usan."""
 
+    def test_bundle_con_secretos_de_slack_y_azure(self):
+        texto = ("https://hooks.slack.com/services/" + "Ab3dEf" * 8
+                 + "\nAccountKey=" + "Ab3dEf" * 14 + "9z==\n")
+        with repo_temporal({"certs/ca-bundle.crt": texto}) as td:
+            raiz = Path(td)
+            res = revisar(raiz, construir(Config(), raiz))
+            self.assertEqual({h.detector for h in res.hallazgos},
+                             {"webhook_slack", "llave_azure"})
+
     def test_archivo_de_prueba_por_nombre_no_solo_por_carpeta(self):
         # test_requests.py vivió años en la RAÍZ de requests, con cientos de
         # credenciales de broma. La carpeta tests/ no lo cubría.
