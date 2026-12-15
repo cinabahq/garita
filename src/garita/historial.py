@@ -416,7 +416,11 @@ def revisar_historial(
     origen = _origen_de(raiz, set(sucios))
     vivos = _vivos_en_head(raiz)
     grupos: dict[tuple, HallazgoHistorico] = {}
-    for sha, hallazgos in sucios.items():
+    # _origen_de inserta los blobs en orden topológico, ancestros primero.
+    # Los de origen desconocido se procesan al final.
+    for sha in [*origen, *(sucios.keys() - origen.keys())]:
+        hallazgos = sucios[sha]
+        apariciones: dict[tuple, int] = {}
         commit, fecha, ruta_origen = origen.get(sha, ("?", "?", blobs[sha][0]))
         for h in hallazgos:
             # La ruta del reporte es la del commit que lo introdujo: es la
@@ -426,7 +430,11 @@ def revisar_historial(
                 commit=commit, fecha=fecha, vivo=sha in vivos,
                 otras_rutas=tuple(r for r in blobs[sha] if r != ruta_origen),
             )
-            clave = (ruta_origen, h.detector, h.que)
+            # Emparejar por orden de aparición permite mover líneas sin
+            # contar dos veces el mismo blob en un grupo.
+            dato = (ruta_origen, h.detector, h.que)
+            apariciones[dato] = apariciones.get(dato, 0) + 1
+            clave = (*dato, apariciones[dato])
             previo = grupos.get(clave)
             if previo is None:
                 grupos[clave] = nuevo
@@ -434,9 +442,8 @@ def revisar_historial(
                 # Se reporta el commit MÁS VIEJO (ahí empezó la exposición)
                 # y se cuenta cuántas versiones la cargaron. `vivo` es OR:
                 # si CUALQUIER versión sigue en HEAD, el dato está vivo.
-                base = nuevo if nuevo.fecha < previo.fecha else previo
                 grupos[clave] = replace(
-                    base, versiones=previo.versiones + 1,
+                    previo, versiones=previo.versiones + 1,
                     vivo=previo.vivo or nuevo.vivo)
     res.hallazgos = sorted(
         grupos.values(), key=lambda x: (x.vivo, x.fecha, x.hallazgo.archivo))

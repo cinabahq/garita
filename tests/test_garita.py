@@ -2150,6 +2150,29 @@ class Historial(unittest.TestCase):
         self._commit(raiz, "dato vivo")
         return td, raiz
 
+    def test_origen_y_repeticiones_por_version(self):
+        from garita.historial import revisar_historial
+
+        with repo_temporal({"datos.csv": (self.CURP + "\n") * 3}) as td:
+            raiz = Path(td)
+            for i, dia in enumerate(("10", "10", "01")):
+                if i:
+                    (raiz / "datos.csv").write_text(
+                        f"edición {i}\n{self.CURP}\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "datos.csv"], cwd=raiz, check=True)
+                fecha = f"2026-03-{dia}T12:00:00Z"
+                with unittest.mock.patch.dict(os.environ, GIT_AUTHOR_DATE=fecha):
+                    self._commit(raiz, f"versión {i}")
+                if not i:
+                    primero = subprocess.check_output(
+                        ["git", "rev-parse", "HEAD"], cwd=raiz).decode()[:10]
+                res = revisar_historial(raiz, construir(Config(), raiz))
+                with self.subTest(version=i):
+                    self.assertEqual(
+                        sorted((h.hallazgo.linea, h.commit, h.versiones)
+                               for h in res.hallazgos),
+                        [(1, primero, i + 1), (2, primero, 1), (3, primero, 1)])
+
     def test_exencion_por_etiqueta(self):
         with repo_temporal({
             "llave.pem": "-----BEGIN RSA PRIVATE KEY-----\n" + "MIIEowIB" * 8,
