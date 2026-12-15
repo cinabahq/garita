@@ -734,6 +734,29 @@ class LoQueNoSePudoMirar(unittest.TestCase):
 
     CLABE = "002180000645829179"
 
+    def test_blob_rastreado_ilegible(self):
+        with repo_temporal({"ok.txt": "hola", "otro.txt": "dato"}) as td:
+            raiz = Path(td)
+            (raiz / "otro.txt").unlink()
+            with unittest.mock.patch("garita.nucleo.blob_del_indice", return_value=None):
+                codigo, salida = correr_garita(raiz)
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("otro.txt", salida)
+
+    @unittest.skipIf(os.name == "nt", "git en Windows exige nombres Unicode")
+    def test_nombre_no_utf8_en_el_indice(self):
+        with repo_temporal({"ok.txt": "hola\n"}) as td:
+            raiz = Path(td)
+            cuerpo = b"-----BEGIN RSA PRIVATE KEY-----\n" + b"MIIEowIB" * 8
+            sha = subprocess.check_output(
+                ["git", "hash-object", "-w", "--stdin"], input=cuerpo, cwd=raiz)
+            subprocess.run(["git", "update-index", "--add", "--cacheinfo",
+                            b"100644," + sha.strip() + b",padr\xf3n.pem"],
+                           cwd=raiz, check=True)
+            codigo, salida = correr_garita(raiz)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("llave_privada", salida)
+
     @unittest.skipIf(os.name == "nt", "los permisos POSIX no aplican")
     # getattr y no os.geteuid(): en Windows esa función NO EXISTE, el
     # decorador se evalúa al crear la clase y el AttributeError tumbaba el
@@ -804,6 +827,13 @@ class LoQueNoSePudoMirar(unittest.TestCase):
 class NoCuelgaElCi(unittest.TestCase):
     """v0.23.0: un guardián que cuelga el build se desinstala igual que
     uno que grita. Los tiempos se miden, no se opinan."""
+
+    def test_prefijos_jwt_separados_por_guiones(self):
+        import time
+        linea = "eyJ-" * 20000
+        inicio = time.process_time()
+        self.assertFalse(list(buscar(linea, "x.txt")))
+        self.assertLess(time.process_time() - inicio, 0.5)
 
     def test_una_linea_minificada_no_dispara_el_retroceso(self):
         # El esquema sin cota hacía retroceder el motor desde cada
@@ -1299,6 +1329,17 @@ class Fuentes(unittest.TestCase):
             (Path(d) / "gen.py").write_text(contenido, encoding="utf-8")
             return cargar(spec, Path(d))
 
+    def test_lista_en_nfd(self):
+        import unicodedata
+        nombre = "José Pérez Núñez"
+        with TemporaryDirectory() as td:
+            ruta = Path(td) / "nombres.txt"
+            ruta.write_text(unicodedata.normalize("NFD", nombre), encoding="utf-8")
+            rx = a_patron(cargar(ruta.name, Path(td)))
+            for texto in (nombre, "Jose Perez Nunez"):
+                with self.subTest(texto=texto):
+                    self.assertIsNotNone(rx.fullmatch(texto))
+
     def test_lee_constante_por_ast(self):
         self.assertEqual(
             self.cargar('PROHIBIDOS = ["Juanito", "Bermúdez"]\n'),
@@ -1343,6 +1384,13 @@ class Fuentes(unittest.TestCase):
 
 
 class Nombres(unittest.TestCase):
+    def test_signos_en_los_extremos(self):
+        clientes = ["Transportes Boreal S.A. de C.V.", "Acme Inc.", "@lumen_oficial"]
+        rx = a_patron(clientes)
+        self.assertEqual(rx.findall("El cliente Transportes Boreal S.A. de C.V. "
+                                    "firmó con Acme Inc., @lumen_oficial"), clientes)
+        self.assertFalse(rx.search("Acme Inc.com o correo@lumen_oficial"))
+
     def test_tolera_acentos_ausentes(self):
         rx = a_patron(["Bermúdez"])
         self.assertTrue(rx.search("firmó Bermudez el acta"))
@@ -1674,6 +1722,30 @@ class LineaBaseDePuntaAPunta(unittest.TestCase):
 
     def _cli(self, raiz, *argv):
         return correr_garita(raiz, *argv)
+
+    def test_lista_ausente_con_deuda_de_otro_detector(self):
+        with repo_temporal({
+            ".garita.yml": "clientes:\n  - '?clientes.txt'\n",
+            "caso.md": f"Grupo Lumen\ncurp: {self.CURP_VIEJA}\n",
+        }) as td:
+            raiz = Path(td)
+            lista = raiz / "clientes.txt"
+            lista.write_text("Grupo Lumen\n", encoding="utf-8")
+            self.assertEqual(self._cli(raiz, "--linea-base")[0], 0)
+            ruta = raiz / ".garita-base.json"
+            original = ruta.read_bytes()
+            self.assertIn(b"caso.md::cliente::error", original)
+            lista.unlink()
+            with self.subTest("revisión"):
+                codigo, salida = self._cli(raiz)
+                self.assertEqual(codigo, 0, salida)
+                self.assertNotIn("Deuda pagada", salida)
+            with self.subTest("regeneración"):
+                codigo, salida = self._cli(raiz, "--linea-base")
+                self.assertEqual(codigo, 2, salida)
+                self.assertEqual(ruta.read_bytes(), original)
+            lista.write_text("Grupo Lumen\n", encoding="utf-8")
+            self.assertEqual(self._cli(raiz)[0], 0)
 
     def test_congelar_sale_cero_aunque_haya_hallazgos(self):
         # Está registrando deuda, no reprobando. Y dice cuánto congeló,
@@ -2028,6 +2100,20 @@ class SoloCambios(unittest.TestCase):
         finally:
             os.chdir(antes)
 
+    def test_omite_gitlinks_del_pr(self):
+        def pr(clon):
+            subprocess.run(["git", "-c", "protocol.file.allow=always",
+                            "submodule", "add", "-q", str(clon.parent / "origen"),
+                            "vendor/lib"], cwd=clon, check=True)
+            (clon / "nota.txt").write_text("hola\n", encoding="utf-8")
+
+        td, clon = self._pr({"base.txt": "inicio\n"}, pr)
+        with td:
+            cambios = self._archivos_del_pr(clon)
+            self.assertEqual(set(cambios), {".gitmodules", "nota.txt"})
+            codigo, salida = correr_garita(clon, "--", *cambios)
+            self.assertEqual(codigo, 0, salida)
+
     def test_solo_revisa_los_archivos_del_diff(self):
         def pr(clon):
             (clon / "limpio.py").write_text("y = 2\n", encoding="utf-8")
@@ -2118,6 +2204,42 @@ class Historial(unittest.TestCase):
         subprocess.run(["git", "add", "-A"], cwd=raiz, check=True)
         self._commit(raiz, "dato vivo")
         return td, raiz
+
+    def test_origen_y_repeticiones_por_version(self):
+        from garita.historial import revisar_historial
+
+        with repo_temporal({"datos.csv": (self.CURP + "\n") * 3}) as td:
+            raiz = Path(td)
+            for i, dia in enumerate(("10", "10", "01")):
+                if i:
+                    (raiz / "datos.csv").write_text(
+                        f"edición {i}\n{self.CURP}\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "datos.csv"], cwd=raiz, check=True)
+                fecha = f"2026-03-{dia}T12:00:00Z"
+                with unittest.mock.patch.dict(os.environ, GIT_AUTHOR_DATE=fecha):
+                    self._commit(raiz, f"versión {i}")
+                if not i:
+                    primero = subprocess.check_output(
+                        ["git", "rev-parse", "HEAD"], cwd=raiz).decode()[:10]
+                res = revisar_historial(raiz, construir(Config(), raiz))
+                with self.subTest(version=i):
+                    self.assertEqual(
+                        sorted((h.hallazgo.linea, h.commit, h.versiones)
+                               for h in res.hallazgos),
+                        [(1, primero, i + 1), (2, primero, 1), (3, primero, 1)])
+
+    def test_exencion_por_etiqueta(self):
+        with repo_temporal({
+            "llave.pem": "-----BEGIN RSA PRIVATE KEY-----\n" + "MIIEowIB" * 8,
+            ".garita.yml": "exenciones:\n  - archivo: llave.pem\n"
+                           "    motivo: muestra pública de prueba\n"
+                           "    detectores: llave_privada\n",
+        }) as td:
+            raiz = Path(td)
+            self._commit(raiz, "muestra")
+            for args in ((), ("--historial",)):
+                codigo, salida = correr_garita(raiz, *args)
+                self.assertEqual(codigo, 0, salida)
 
     def test_el_secreto_borrado_aparece_y_dice_que_ya_no_esta(self):
         td, raiz = self._repo()
@@ -2952,6 +3074,15 @@ class RegresionesDelHistorial(unittest.TestCase):
     """Falsos positivos que salieron al auditar historiales completos de
     proyectos reales (requests: 307 antes de esto, 5 después). El pasado de
     un repo grande es un muestrario de layouts que ya no se usan."""
+
+    def test_bundle_con_secretos_de_slack_y_azure(self):
+        texto = ("https://hooks.slack.com/services/" + "Ab3dEf" * 8
+                 + "\nAccountKey=" + "Ab3dEf" * 14 + "9z==\n")
+        with repo_temporal({"certs/ca-bundle.crt": texto}) as td:
+            raiz = Path(td)
+            res = revisar(raiz, construir(Config(), raiz))
+            self.assertEqual({h.detector for h in res.hallazgos},
+                             {"webhook_slack", "llave_azure"})
 
     def test_archivo_de_prueba_por_nombre_no_solo_por_carpeta(self):
         # test_requests.py vivió años en la RAÍZ de requests, con cientos de
@@ -4049,7 +4180,8 @@ class ElRepoHostilNoDesarmaAlGuardian(unittest.TestCase):
         from scripts.ejecutar import archivos_del_pr  # noqa: E402
         with unittest.mock.patch("subprocess.run") as correr:
             correr.return_value = unittest.mock.Mock(
-                stdout="a.txt\0 \0\tb\0", returncode=0)
+                stdout=b"".join(b":000000 100644 0000000 abcdef0 A\0" + ruta + b"\0"
+                                for ruta in (b"a.txt", b" ", b"\tb")), returncode=0)
             salida = archivos_del_pr({"GITHUB_BASE_REF": "main"})
         self.assertEqual(salida, ["a.txt", " ", "\tb"])
 
