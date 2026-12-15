@@ -2059,6 +2059,20 @@ class SoloCambios(unittest.TestCase):
         finally:
             os.chdir(antes)
 
+    def test_omite_gitlinks_del_pr(self):
+        def pr(clon):
+            subprocess.run(["git", "-c", "protocol.file.allow=always",
+                            "submodule", "add", "-q", str(clon.parent / "origen"),
+                            "vendor/lib"], cwd=clon, check=True)
+            (clon / "nota.txt").write_text("hola\n", encoding="utf-8")
+
+        td, clon = self._pr({"base.txt": "inicio\n"}, pr)
+        with td:
+            cambios = self._archivos_del_pr(clon)
+            self.assertEqual(set(cambios), {".gitmodules", "nota.txt"})
+            codigo, salida = correr_garita(clon, "--", *cambios)
+            self.assertEqual(codigo, 0, salida)
+
     def test_solo_revisa_los_archivos_del_diff(self):
         def pr(clon):
             (clon / "limpio.py").write_text("y = 2\n", encoding="utf-8")
@@ -4116,7 +4130,8 @@ class ElRepoHostilNoDesarmaAlGuardian(unittest.TestCase):
         from scripts.ejecutar import archivos_del_pr  # noqa: E402
         with unittest.mock.patch("subprocess.run") as correr:
             correr.return_value = unittest.mock.Mock(
-                stdout="a.txt\0 \0\tb\0", returncode=0)
+                stdout=b"".join(b":000000 100644 0000000 abcdef0 A\0" + ruta + b"\0"
+                                for ruta in (b"a.txt", b" ", b"\tb")), returncode=0)
             salida = archivos_del_pr({"GITHUB_BASE_REF": "main"})
         self.assertEqual(salida, ["a.txt", " ", "\tb"])
 

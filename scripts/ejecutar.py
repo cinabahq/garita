@@ -44,16 +44,24 @@ def archivos_del_pr(entorno=os.environ) -> list[str]:
         ["git", "fetch", "origin", f"+{base}:refs/remotes/origin/{base}"],
         check=False, capture_output=True)
     r = subprocess.run(
-        ["git", "diff", "-z", "--name-only", "--diff-filter=ACMRT",
+        ["git", "diff", "-z", "--raw", "--diff-filter=ACMRT",
          f"origin/{base}...HEAD"],
-        capture_output=True, text=True,
+        capture_output=True,
     )
-    # `if f`, no `if f.strip()`: con `-z` el separador es el NUL y lo
-    # único que hay que descartar es el campo vacío del final. Un
-    # nombre de archivo hecho sólo de espacios es legal en git y en
-    # POSIX, y con `strip` se caía de la lista: el PR que lo agregaba
-    # con una credencial dentro no se revisaba.
-    return [f for f in r.stdout.split("\0") if f]
+    # --raw -z entrega cabecera y ruta, o dos rutas para copias y
+    # renombres. Sólo importa el modo del destino: 160000 es un gitlink.
+    campos = iter(r.stdout.split(b"\0"))
+    archivos = []
+    for cabecera in campos:
+        if not cabecera:
+            break
+        _, modo, _, _, estado = cabecera.split()
+        if estado.startswith((b"R", b"C")):
+            next(campos)  # ruta anterior
+        ruta = next(campos)
+        if modo != b"160000":
+            archivos.append(os.fsdecode(ruta))
+    return archivos
 
 
 def argumentos(entorno=os.environ) -> list[str]:
