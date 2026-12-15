@@ -1682,6 +1682,30 @@ class LineaBaseDePuntaAPunta(unittest.TestCase):
     def _cli(self, raiz, *argv):
         return correr_garita(raiz, *argv)
 
+    def test_lista_ausente_con_deuda_de_otro_detector(self):
+        with repo_temporal({
+            ".garita.yml": "clientes:\n  - '?clientes.txt'\n",
+            "caso.md": f"Grupo Lumen\ncurp: {self.CURP_VIEJA}\n",
+        }) as td:
+            raiz = Path(td)
+            lista = raiz / "clientes.txt"
+            lista.write_text("Grupo Lumen\n", encoding="utf-8")
+            self.assertEqual(self._cli(raiz, "--linea-base")[0], 0)
+            ruta = raiz / ".garita-base.json"
+            original = ruta.read_bytes()
+            self.assertIn(b"caso.md::cliente::error", original)
+            lista.unlink()
+            with self.subTest("revisión"):
+                codigo, salida = self._cli(raiz)
+                self.assertEqual(codigo, 0, salida)
+                self.assertNotIn("Deuda pagada", salida)
+            with self.subTest("regeneración"):
+                codigo, salida = self._cli(raiz, "--linea-base")
+                self.assertEqual(codigo, 2, salida)
+                self.assertEqual(ruta.read_bytes(), original)
+            lista.write_text("Grupo Lumen\n", encoding="utf-8")
+            self.assertEqual(self._cli(raiz)[0], 0)
+
     def test_congelar_sale_cero_aunque_haya_hallazgos(self):
         # Está registrando deuda, no reprobando. Y dice cuánto congeló,
         # porque alguien tiene que ver el tamaño de lo que acaba de aceptar.
