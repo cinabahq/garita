@@ -1343,6 +1343,13 @@ class Fuentes(unittest.TestCase):
 
 
 class Nombres(unittest.TestCase):
+    def test_signos_en_los_extremos(self):
+        clientes = ["Transportes Boreal S.A. de C.V.", "Acme Inc.", "@lumen_oficial"]
+        rx = a_patron(clientes)
+        self.assertEqual(rx.findall("El cliente Transportes Boreal S.A. de C.V. "
+                                    "firmó con Acme Inc., @lumen_oficial"), clientes)
+        self.assertFalse(rx.search("Acme Inc.com o correo@lumen_oficial"))
+
     def test_tolera_acentos_ausentes(self):
         rx = a_patron(["Bermúdez"])
         self.assertTrue(rx.search("firmó Bermudez el acta"))

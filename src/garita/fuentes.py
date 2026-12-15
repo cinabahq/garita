@@ -209,7 +209,7 @@ def a_patron(nombres: list[str]) -> re.Pattern[str]:
     for n in nombres:
         suelto = "".join(_flexible(c) for c in n)
         alternos.append(suelto)
-    return re.compile(r"\b(?:" + "|".join(alternos) + r")\b", re.IGNORECASE)
+    return re.compile(r"(?<!\w)(?:" + "|".join(alternos) + r")(?!\w)", re.IGNORECASE)
 
 
 _ACENTOS = {
