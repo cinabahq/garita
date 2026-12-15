@@ -1329,6 +1329,17 @@ class Fuentes(unittest.TestCase):
             (Path(d) / "gen.py").write_text(contenido, encoding="utf-8")
             return cargar(spec, Path(d))
 
+    def test_lista_en_nfd(self):
+        import unicodedata
+        nombre = "José Pérez Núñez"
+        with TemporaryDirectory() as td:
+            ruta = Path(td) / "nombres.txt"
+            ruta.write_text(unicodedata.normalize("NFD", nombre), encoding="utf-8")
+            rx = a_patron(cargar(ruta.name, Path(td)))
+            for texto in (nombre, "Jose Perez Nunez"):
+                with self.subTest(texto=texto):
+                    self.assertIsNotNone(rx.fullmatch(texto))
+
     def test_lee_constante_por_ast(self):
         self.assertEqual(
             self.cargar('PROHIBIDOS = ["Juanito", "Bermúdez"]\n'),

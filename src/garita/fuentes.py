@@ -36,6 +36,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 
@@ -106,7 +107,8 @@ def _de_texto(ruta: Path) -> list[str]:
 def _normalizar(valor: object, origen: str) -> list[str]:
     if not isinstance(valor, (list, tuple, set)):
         raise FuenteInvalida(f"{origen} no es una lista")
-    fuera = [str(v).strip() for v in valor if str(v).strip()]
+    fuera = [unicodedata.normalize("NFC", str(v).strip())
+             for v in valor if str(v).strip()]
     if not fuera:
         raise FuenteInvalida(
             f"{origen} está vacía. Si de verdad no hay nombres que proteger, "
