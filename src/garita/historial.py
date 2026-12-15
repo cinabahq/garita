@@ -390,6 +390,13 @@ def revisar_historial(
             for h in det.buscar(texto, activas[0]):
                 mejor: Hallazgo | None = None
                 for ruta in activas:
+                    por_etiqueta = next(
+                        (e for e in exen if e.cubre(ruta, h.detector)), None)
+                    if por_etiqueta is not None:
+                        patron = por_etiqueta.patron
+                        res.exentos_aplicados[patron] = (
+                            res.exentos_aplicados.get(patron, 0) + 1)
+                        continue
                     filtrado = filtrar_por_ruta(h, ruta)
                     if filtrado is None:
                         continue

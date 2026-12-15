@@ -2126,6 +2126,19 @@ class Historial(unittest.TestCase):
         self._commit(raiz, "dato vivo")
         return td, raiz
 
+    def test_exencion_por_etiqueta(self):
+        with repo_temporal({
+            "llave.pem": "-----BEGIN RSA PRIVATE KEY-----\n" + "MIIEowIB" * 8,
+            ".garita.yml": "exenciones:\n  - archivo: llave.pem\n"
+                           "    motivo: muestra pública de prueba\n"
+                           "    detectores: llave_privada\n",
+        }) as td:
+            raiz = Path(td)
+            self._commit(raiz, "muestra")
+            for args in ((), ("--historial",)):
+                codigo, salida = correr_garita(raiz, *args)
+                self.assertEqual(codigo, 0, salida)
+
     def test_el_secreto_borrado_aparece_y_dice_que_ya_no_esta(self):
         td, raiz = self._repo()
         with td:
