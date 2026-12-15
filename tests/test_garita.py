@@ -734,6 +734,29 @@ class LoQueNoSePudoMirar(unittest.TestCase):
 
     CLABE = "002180000645829179"
 
+    def test_blob_rastreado_ilegible(self):
+        with repo_temporal({"ok.txt": "hola", "otro.txt": "dato"}) as td:
+            raiz = Path(td)
+            (raiz / "otro.txt").unlink()
+            with unittest.mock.patch("garita.nucleo.blob_del_indice", return_value=None):
+                codigo, salida = correr_garita(raiz)
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("otro.txt", salida)
+
+    @unittest.skipIf(os.name == "nt", "git en Windows exige nombres Unicode")
+    def test_nombre_no_utf8_en_el_indice(self):
+        with repo_temporal({"ok.txt": "hola\n"}) as td:
+            raiz = Path(td)
+            cuerpo = b"-----BEGIN RSA PRIVATE KEY-----\n" + b"MIIEowIB" * 8
+            sha = subprocess.check_output(
+                ["git", "hash-object", "-w", "--stdin"], input=cuerpo, cwd=raiz)
+            subprocess.run(["git", "update-index", "--add", "--cacheinfo",
+                            b"100644," + sha.strip() + b",padr\xf3n.pem"],
+                           cwd=raiz, check=True)
+            codigo, salida = correr_garita(raiz)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("llave_privada", salida)
+
     @unittest.skipIf(os.name == "nt", "los permisos POSIX no aplican")
     # getattr y no os.geteuid(): en Windows esa función NO EXISTE, el
     # decorador se evalúa al crear la clase y el AttributeError tumbaba el

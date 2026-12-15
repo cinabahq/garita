@@ -176,7 +176,7 @@ def archivos_versionados(raiz: Path) -> list[str]:
     salida = subprocess.run(
         ["git", "ls-files", "-z"],
         cwd=raiz, capture_output=True, check=True,
-    ).stdout.decode("utf-8", "replace")
+    ).stdout.decode("utf-8", "surrogateescape")
     return [f for f in salida.split("\0") if f]
 
 
@@ -684,8 +684,10 @@ def revisar(
                              if n > UMBRAL_MOTIVO_REPETIDO]
     patrones_vistos: set[str] = set()
 
-    for rel in (archivos if archivos is not None else archivos_versionados(raiz)):
-        ruta = raiz / rel
+    for original in (archivos if archivos is not None else archivos_versionados(raiz)):
+        ruta = raiz / original
+        # Conserva los bytes para disco y git. Los informes necesitan UTF-8 válido.
+        rel = original.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
         # `is_file()` se traga el OSError y devuelve False, así que un
         # DIRECTORIO sin permiso de ejecución —la forma habitual del
         # problema en un contenedor de CI con otro UID— hacía pasar el
@@ -710,8 +712,15 @@ def revisar(
             # sigue en el índice y se publica con el push, así que se lee de
             # ahí en vez de darlo por inexistente. Ésta es la rama que
             # aprobaba con código 0 un repositorio en sparse-checkout.
-            crudo = blob_del_indice(raiz, rel)
+            crudo = blob_del_indice(raiz, original)
             if crudo is None:
+                # Un gitlink apunta a un commit, no a un blob.
+                if archivos is None:
+                    entrada = subprocess.run(
+                        ["git", "--literal-pathspecs", "ls-files", "--stage",
+                         "-z", "--", original], cwd=raiz, capture_output=True)
+                    if not entrada.stdout.startswith(b"160000 "):
+                        res.ilegibles.append((rel, "no se pudo leer del índice"))
                 res.archivos_omitidos += 1
                 continue
             revisable, motivo = ruta_revisable(Path(rel))
@@ -755,7 +764,7 @@ def revisar(
         # Las exenciones cuyo PATRÓN casa este archivo se calculan UNA vez:
         # `cubre()` rehacía el casamiento de ruta por cada detector, así que
         # media docena de exenciones duplicaba el tiempo de escaneo.
-        aplican = [e for e in exen if casa_ruta(rel, e.patron)]
+        aplican = [e for e in exen if casa_ruta(original, e.patron)]
         for e in aplican:
             patrones_vistos.add(e.patron)
             if not e.detectores:
