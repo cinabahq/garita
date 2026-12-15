@@ -828,6 +828,13 @@ class NoCuelgaElCi(unittest.TestCase):
     """v0.23.0: un guardián que cuelga el build se desinstala igual que
     uno que grita. Los tiempos se miden, no se opinan."""
 
+    def test_prefijos_jwt_separados_por_guiones(self):
+        import time
+        linea = "eyJ-" * 20000
+        inicio = time.process_time()
+        self.assertFalse(list(buscar(linea, "x.txt")))
+        self.assertLess(time.process_time() - inicio, 0.5)
+
     def test_una_linea_minificada_no_dispara_el_retroceso(self):
         # El esquema sin cota hacía retroceder el motor desde cada
         # posición de una tirada de minúsculas con puntos: 117 KB en una

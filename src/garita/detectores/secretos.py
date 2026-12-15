@@ -47,7 +47,9 @@ PATRONES: list[tuple[str, re.Pattern[str], str, str]] = [
         # Dos segmentos base64url que arrancan en `eyJ`, separados por punto:
         # cabecera y carga útil de un JWT. Exigir el segundo no afloja la red,
         # la aprieta — descarta los hashes que sólo contienen `eyJ` de paso.
-        re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}"),
+        # El guion pertenece al segmento. Reiniciar tras cada guion
+        # recorría el resto de la línea por cada prefijo «eyJ-».
+        re.compile(r"(?<![\w-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}"),
         "Un JWT suele llevar dentro el rol y el proyecto; con la llave de "
         "servicio de un backend se salta cualquier control de acceso por fila.",
         ARREGLO_LLAVE,
