@@ -4779,3 +4779,65 @@ class LaClaveQueGaritaNoConoce(unittest.TestCase):
         # Contrapeso: pasa también contra el código anterior.
         self.assertEqual(getattr(cfg, "claves_desconocidas", []), [])
         self.assertNotIn("no conoce", salida)
+
+
+class ElPadronConEncabezado(unittest.TestCase):
+    """ROADMAP §3, «un padrón exportado pelado no lo ve ningún detector».
+
+    Los detectores que exigen contexto lo buscaban sólo en la MISMA línea, y
+    un CSV lleva la palabra una sola vez: en el encabezado. El padrón —la
+    forma en que de verdad viaja una lista de NSS o de SSN— salía limpio. La
+    columna que el encabezado nombra cuenta como contexto, pero sólo para la
+    celda COMPLETA de esa columna en una fila con el mismo número de campos:
+    lo demás sigue exigiendo la palabra en su línea."""
+
+    def _det(self, nombre):
+        from garita.detectores.paises import cargar
+        return {d.nombre: d for d in cargar(Config())}[nombre]
+
+    def test_padron_de_nss_bajo_su_encabezado(self):
+        csv = ("nombre,nss,puesto\n"
+               "Persona Uno,92988084494,almacen\n")
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2])
+
+    def test_padron_de_ssn_bajo_su_encabezado(self):
+        # El SSN pasa por el `buscador` compartido, que es el de los nueve
+        # detectores con contexto obligatorio y los de refuerzo.
+        tsv = "id\tSSN\testado\n7\t531882074\tactivo\n"
+        hallados = list(self._det("ssn").buscar(tsv, "padron.tsv"))
+        self.assertEqual([h.linea for h in hallados], [2])
+
+    def test_padron_entrecomillado_y_con_punto_y_coma(self):
+        csv = '"nombre";"nss"\n"Persona Uno";"92988084494"\n'
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2])
+
+    def test_de_punta_a_punta_el_padron_reprueba(self):
+        with repo_temporal({"datos/padron.csv":
+                            "nombre,nss\nPersona Uno,92988084494\n"}) as td:
+            codigo, salida = correr_garita(Path(td))
+        self.assertNotEqual(codigo, 0, salida)
+        self.assertIn("nss", salida)
+
+    # ── Contrapesos: pasan también contra el código anterior ──
+
+    def test_otra_columna_no_hereda_el_contexto(self):
+        # El folio de once dígitos que valida por Luhn vive en la columna de
+        # al lado; el encabezado no lo nombra.
+        csv = "nss,folio\n,92988084494\n"
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+
+    def test_fila_con_otro_numero_de_campos_no_cuenta(self):
+        csv = "nombre,nss\nnota del folio,92988084494,cerrado\n"
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+
+    def test_celda_que_no_es_completa_no_cuenta(self):
+        csv = "nombre,nss\nPersona,folio 92988084494\n"
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+
+    def test_prosa_sin_delimitador_no_cuenta(self):
+        texto = "nombre,nss\nel folio 92988084494 sigue pendiente\n"
+        self.assertFalse(list(self._det("nss").buscar(texto, "x.txt")))
+        texto = "id,ssn\nparte 531882074\n"
+        self.assertFalse(list(self._det("ssn").buscar(texto, "x.txt")))

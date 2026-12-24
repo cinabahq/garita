@@ -87,10 +87,15 @@ NIF portugués, NIT guatemalteco, SSN, cédula dominicana, SIN canadiense, RUC
 paraguayo y el NIT colombiano de base ocho.
 
 **Y trae una consecuencia que conviene decir en voz alta**: la palabra tiene
-que estar en LA MISMA LÍNEA. Un padrón exportado con el encabezado arriba y
-las filas debajo no la lleva en cada fila, así que esos detectores no lo ven.
-Es el precio de no convertirlos en ruido, y se paga a sabiendas: para ese
-caso están los detectores CON verificador propio, que no necesitan contexto.
+que estar en LA MISMA LÍNEA o en el ENCABEZADO DE SU COLUMNA. Un padrón
+exportado lleva la palabra una sola vez, arriba, así que sin la segunda
+regla esos detectores no lo veían —y el padrón es justo la forma en que
+viaja una lista de NSS o de SSN—. El encabezado cuenta sólo para la celda
+completa de la columna que nombra, en una fila con el mismo número de
+campos: la columna de al lado no hereda nada, ni la prosa que caiga debajo.
+Lo que queda fuera se paga a sabiendas: un CSV con comas entrecomilladas
+que descuadran los campos, o un padrón sin encabezado, siguen sin verse
+con esos detectores.
 
 ---
 

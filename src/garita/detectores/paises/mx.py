@@ -33,7 +33,8 @@ from typing import Iterator
 
 from ...config import Config
 from ...nucleo import Detector, Hallazgo
-from ._comun import recortar
+from ._comun import (en_columna_con_contexto, encabezado_con_contexto,
+                      recortar)
 from ._mx_ladas import LADAS
 
 
@@ -221,9 +222,9 @@ _NSS = re.compile(r"(?<!\d)\d{11}(?!\d)")
 
 # El NSS es el más ruidoso: once dígitos también son un teléfono con lada
 # internacional, un folio o una CLABE truncada. Luhn corta el 90%, que no
-# basta. Por eso además se exige contexto léxico en la misma línea — es el
-# único detector que lo pide, y se documenta para que nadie lo tome por
-# descuido.
+# basta. Por eso además se exige contexto léxico en la misma línea —o en el
+# encabezado de la columna, si es un padrón delimitado—, y se documenta para
+# que nadie lo tome por descuido.
 _CONTEXTO_NSS = re.compile(
     r"(?i)\b(nss|n\.?s\.?s\.?|seguro\s+social|imss|afiliaci[oó]n|"
     r"n[uú]mero\s+de\s+seguridad)\b"
@@ -346,12 +347,24 @@ def _buscar_clabe(texto: str, archivo: str) -> Iterator[Hallazgo]:
 
 
 def _buscar_nss(texto: str, archivo: str) -> Iterator[Hallazgo]:
+    # El encabezado de un padrón también pone el contexto, pero sólo para la
+    # celda completa de la columna que nombra (ver `_comun`).
+    encabezado = None
     for i, linea in enumerate(texto.splitlines(), 1):
-        if not _CONTEXTO_NSS.search(linea):
+        hay_contexto = bool(_CONTEXTO_NSS.search(linea))
+        if hay_contexto:
+            nuevo = encabezado_con_contexto(linea, _CONTEXTO_NSS, _NSS)
+            if nuevo is not None:
+                encabezado = nuevo
+                continue
+        elif encabezado is None:
             continue
         for m in _NSS.finditer(linea):
             v = m.group(0)
             if not nss_valido(v) or _nss_es_relleno(v):
+                continue
+            if not (hay_contexto or en_columna_con_contexto(
+                    linea, m.start(), m.end(), encabezado)):
                 continue
             yield _hallazgo(archivo, i, "nss", v,
                             "Es un número de seguridad social válido, "

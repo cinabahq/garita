@@ -49,6 +49,65 @@ def _es_campo_completo(linea: str, ini: int, fin: int) -> bool:
     return izq and der
 
 
+_COMILLAS = "\"'"
+
+
+def encabezado_con_contexto(
+    linea: str, contexto: re.Pattern[str], patron: re.Pattern[str],
+) -> tuple[str, int, frozenset[int]] | None:
+    """¿La línea es el encabezado de una tabla delimitada que nombra columnas?
+
+    Devuelve el separador, el número de campos y las columnas cuya celda
+    casa el contexto. Un padrón exportado lleva la palabra UNA vez, arriba,
+    y las filas debajo no la repiten: sin esto, los detectores que exigen
+    contexto en la línea no veían la forma en que de verdad viaja una lista
+    de NSS o de SSN.
+
+    Una línea que ya trae un identificador de la forma buscada no es
+    encabezado: es una fila con la palabra en ella, y esa ya dispara por sí
+    sola. Contarla como encabezado movería la columna a la que se le
+    concede el contexto.
+    """
+    if patron.search(linea):
+        return None
+    conteos = {s: linea.count(s) for s in _SEPARA_CAMPO}
+    sep = max(conteos, key=conteos.get)
+    if not conteos[sep]:
+        return None
+    celdas = linea.split(sep)
+    columnas = frozenset(i for i, c in enumerate(celdas) if contexto.search(c))
+    if not columnas:
+        return None
+    return sep, len(celdas), columnas
+
+
+def en_columna_con_contexto(
+    linea: str, ini: int, fin: int,
+    encabezado: tuple[str, int, frozenset[int]] | None,
+) -> bool:
+    """¿La coincidencia es la celda COMPLETA de una columna que el encabezado
+    nombra, en una fila con el mismo número de campos?
+
+    Las tres condiciones son la defensa contra el ruido que la regla de
+    contexto existe para evitar: la columna de al lado (un folio) no hereda
+    nada, la prosa que cae debajo del CSV no tiene la forma de la fila, y un
+    número pegado a otro texto dentro de la celda no es la celda. Si una
+    coma entrecomillada descuadra los campos, la fila se pierde — igual que
+    antes de esta regla, no peor.
+    """
+    if encabezado is None:
+        return False
+    sep, campos, columnas = encabezado
+    if linea.count(sep) + 1 != campos:
+        return False
+    if linea[:ini].count(sep) not in columnas:
+        return False
+    antes = linea[:ini].rstrip(" ").rstrip(_COMILLAS)
+    despues = linea[fin:].lstrip(" ").lstrip(_COMILLAS)
+    return ((not antes or antes.endswith(sep))
+            and (not despues or despues.startswith(sep)))
+
+
 def dentro_de_un_numero(linea: str, ini: int, fin: int) -> bool:
     """¿La coincidencia es parte de un literal numérico más largo?
 
@@ -174,10 +233,20 @@ def buscador(
     pasar demasiado, así que la palabra que lo nombre es obligatoria — el
     formato no basta, porque tres-dos-cuatro con guiones también es un
     número de parte o un folio.
+
+    El contexto también lo pone el ENCABEZADO de una tabla delimitada, pero
+    sólo para la celda completa de la columna que nombra: ver
+    `en_columna_con_contexto`.
     """
     def buscar(texto: str, archivo: str) -> Iterator[Hallazgo]:
+        encabezado = None
         for i, linea in enumerate(texto.splitlines(), 1):
             hay_contexto = bool(contexto.search(linea)) if contexto else False
+            if hay_contexto:
+                nuevo = encabezado_con_contexto(linea, contexto, patron)
+                if nuevo is not None:
+                    encabezado = nuevo
+                    continue
             for m in patron.finditer(linea):
                 bruto = m.group(0)
                 v = limpio(bruto)
@@ -185,13 +254,15 @@ def buscador(
                     continue
                 if dentro_de_un_numero(linea, m.start(), m.end()):
                     continue
-                if exige_contexto and not hay_contexto:
+                con_contexto = hay_contexto or en_columna_con_contexto(
+                    linea, m.start(), m.end(), encabezado)
+                if exige_contexto and not con_contexto:
                     continue
                 if exige_refuerzo:
                     # Un punto decimal no cuenta como formato de identificador:
                     # sólo guiones, espacios o barras.
                     con_formato = bool(re.search(r"[-\s/]", bruto.strip()))
-                    if not (con_formato or hay_contexto):
+                    if not (con_formato or con_contexto):
                         continue
                 sev = "aviso" if dentro_de_url(linea, m.start()) else "error"
                 yield hallazgo(archivo, i, detector, v, por_que, severidad=sev)
