@@ -93,9 +93,13 @@ regla esos detectores no lo veían —y el padrón es justo la forma en que
 viaja una lista de NSS o de SSN—. El encabezado cuenta sólo para la celda
 completa de la columna que nombra, en una fila con el mismo número de
 campos: la columna de al lado no hereda nada, ni la prosa que caiga debajo.
+La tabla termina en la primera línea con otro número de campos, y una fila
+con el número de campos del encabezado es dato aunque nombre el contexto en
+otra celda: así ni una firma de función queda de encabezado hasta el final
+del archivo, ni una fila con la celda vacía desplaza la columna.
 Lo que queda fuera se paga a sabiendas: un CSV con comas entrecomilladas
-que descuadran los campos, o un padrón sin encabezado, siguen sin verse
-con esos detectores.
+que descuadran los campos (desde esa fila, porque cierra la tabla), o un
+padrón sin encabezado, siguen sin verse con esos detectores.
 
 ---
 

@@ -4841,3 +4841,58 @@ class ElPadronConEncabezado(unittest.TestCase):
         self.assertFalse(list(self._det("nss").buscar(texto, "x.txt")))
         texto = "id,ssn\nparte 531882074\n"
         self.assertFalse(list(self._det("ssn").buscar(texto, "x.txt")))
+
+    # ── Revisión: la fila que se hace pasar por encabezado ──
+
+    def test_fila_que_nombra_el_contexto_no_desplaza_al_encabezado(self):
+        # La fila con el NSS vacío y IMSS en la columna de institución tiene
+        # el número de campos del encabezado: es dato, no un encabezado
+        # nuevo que mueva la columna a la 2.
+        csv = ("nombre,nss,institucion\n"
+               "Persona Cero,,IMSS\n"
+               "Persona Uno,92988084494,ISSSTE\n"
+               "Persona Tres,92988084494,ISSSTE\n")
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [3, 4])
+
+    def test_fila_que_nombra_el_contexto_mas_abajo(self):
+        csv = ("nombre,nss,institucion\n"
+               "Persona Uno,92988084494,ISSSTE\n"
+               "Persona Dos,,IMSS\n"
+               "Persona Tres,92988084494,ISSSTE\n")
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2, 4])
+        tsv = "id\tSSN\tnota\n7\t531882074\tok\n8\t\tsin SSN\n9\t531882074\tok\n"
+        hallados = list(self._det("ssn").buscar(tsv, "padron.tsv"))
+        self.assertEqual([h.linea for h in hallados], [2, 4])
+
+    def test_empate_de_separadores_no_depende_de_la_semilla(self):
+        # Coma y tabulador una vez cada uno: no se sabe cuál delimita, así
+        # que no hay encabezado — en TODAS las semillas de hash, no en la
+        # mitad. Corre en procesos aparte porque la semilla se fija al
+        # arrancar el intérprete.
+        codigo = (
+            "from garita.config import Config\n"
+            "from garita.detectores.paises import cargar\n"
+            "d = {x.nombre: x for x in cargar(Config())}['nss']\n"
+            "t = 'nombre (apellido, nombre)\\tnss\\nUno Dos\\t92988084494\\n'\n"
+            "print([h.linea for h in d.buscar(t, 'x.tsv')])\n")
+        raiz = Path(__file__).resolve().parent.parent / "src"
+        salidas = set()
+        for semilla in range(8):
+            entorno = dict(os.environ, PYTHONHASHSEED=str(semilla),
+                           PYTHONPATH=str(raiz))
+            r = subprocess.run([sys.executable, "-c", codigo], env=entorno,
+                               capture_output=True, text=True, check=True)
+            salidas.add(r.stdout.strip())
+        self.assertEqual(salidas, {"[]"})
+
+    def test_el_encabezado_se_cierra_con_la_primera_fila_distinta(self):
+        # La firma de una función tiene la forma de un encabezado; el cuerpo
+        # no tiene su número de campos y la cierra.
+        codigo = ("def alta(nss, folio):\n"
+                  "    registro = nuevo()\n"
+                  "    return registro\n"
+                  "\n"
+                  "92988084494, 1\n")
+        self.assertFalse(list(self._det("nss").buscar(codigo, "alta.py")))

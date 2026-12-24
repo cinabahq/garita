@@ -34,7 +34,8 @@ SEPARADORES = re.compile(r"[.\-\s/]")
 _ES_NUMERO = re.compile(r"[0-9][.,][0-9]|[eE][+-]?\d|0[xXbBo]")
 
 
-_SEPARA_CAMPO = frozenset(",;\t|")
+_SEPARADORES = (",", ";", "\t", "|")
+_SEPARA_CAMPO = frozenset(_SEPARADORES)
 
 
 def _es_campo_completo(linea: str, ini: int, fin: int) -> bool:
@@ -70,15 +71,51 @@ def encabezado_con_contexto(
     """
     if patron.search(linea):
         return None
-    conteos = {s: linea.count(s) for s in _SEPARA_CAMPO}
-    sep = max(conteos, key=conteos.get)
-    if not conteos[sep]:
+    # Orden fijo y empate descartado: `_SEPARA_CAMPO` es un frozenset, cuyo
+    # orden cambia con PYTHONHASHSEED, y un `max` sobre él resolvía el
+    # empate al azar — el mismo archivo daba código 0 o 1 según la corrida.
+    # Con dos separadores igual de frecuentes no se sabe cuál delimita, así
+    # que la línea no es encabezado.
+    conteos = sorted(((linea.count(s), s) for s in _SEPARADORES),
+                     key=lambda par: par[0], reverse=True)
+    (n, sep), (n2, _) = conteos[0], conteos[1]
+    if not n or n == n2:
         return None
     celdas = linea.split(sep)
     columnas = frozenset(i for i, c in enumerate(celdas) if contexto.search(c))
     if not columnas:
         return None
     return sep, len(celdas), columnas
+
+
+def avanzar_encabezado(
+    linea: str, hay_contexto: bool,
+    encabezado: tuple[str, int, frozenset[int]] | None,
+    contexto: re.Pattern[str], patron: re.Pattern[str],
+) -> tuple[tuple[str, int, frozenset[int]] | None, bool]:
+    """El encabezado vigente después de leer `linea`, y si `linea` lo es.
+
+    Una fila con el número de campos del encabezado vigente es DATO, aunque
+    nombre el contexto en otra celda y traiga vacía la del identificador
+    (`Persona Cero,,IMSS` bajo `nombre,nss,institucion`): tomarla por
+    encabezado movía la columna y el resto del padrón salía limpio.
+
+    La primera línea con otro número de campos cierra la tabla: el
+    encabezado deja de valer. Sin esto, la firma `def alta(nss, folio):`
+    quedaba de encabezado hasta el final del archivo y cualquier
+    `92988084494, 1` de más abajo heredaba el contexto. El costo: en un
+    padrón con una coma entrecomillada en una celda, las filas que siguen a
+    esa se pierden — igual que antes de que existiera esta regla.
+    """
+    if encabezado is not None:
+        if linea.count(encabezado[0]) + 1 == encabezado[1]:
+            return encabezado, False
+        encabezado = None
+    if hay_contexto:
+        nuevo = encabezado_con_contexto(linea, contexto, patron)
+        if nuevo is not None:
+            return nuevo, True
+    return None, False
 
 
 def en_columna_con_contexto(
@@ -242,10 +279,10 @@ def buscador(
         encabezado = None
         for i, linea in enumerate(texto.splitlines(), 1):
             hay_contexto = bool(contexto.search(linea)) if contexto else False
-            if hay_contexto:
-                nuevo = encabezado_con_contexto(linea, contexto, patron)
-                if nuevo is not None:
-                    encabezado = nuevo
+            if contexto is not None:
+                encabezado, es_encabezado = avanzar_encabezado(
+                    linea, hay_contexto, encabezado, contexto, patron)
+                if es_encabezado:
                     continue
             for m in patron.finditer(linea):
                 bruto = m.group(0)

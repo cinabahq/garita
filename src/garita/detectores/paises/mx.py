@@ -33,8 +33,7 @@ from typing import Iterator
 
 from ...config import Config
 from ...nucleo import Detector, Hallazgo
-from ._comun import (en_columna_con_contexto, encabezado_con_contexto,
-                      recortar)
+from ._comun import avanzar_encabezado, en_columna_con_contexto, recortar
 from ._mx_ladas import LADAS
 
 
@@ -352,12 +351,9 @@ def _buscar_nss(texto: str, archivo: str) -> Iterator[Hallazgo]:
     encabezado = None
     for i, linea in enumerate(texto.splitlines(), 1):
         hay_contexto = bool(_CONTEXTO_NSS.search(linea))
-        if hay_contexto:
-            nuevo = encabezado_con_contexto(linea, _CONTEXTO_NSS, _NSS)
-            if nuevo is not None:
-                encabezado = nuevo
-                continue
-        elif encabezado is None:
+        encabezado, es_encabezado = avanzar_encabezado(
+            linea, hay_contexto, encabezado, _CONTEXTO_NSS, _NSS)
+        if es_encabezado or not (hay_contexto or encabezado):
             continue
         for m in _NSS.finditer(linea):
             v = m.group(0)

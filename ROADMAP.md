@@ -378,8 +378,11 @@ repetía.
   su propio bucle. Reproducido antes de tocarlo (NSS, SSN y CSV
   entrecomillado con `;` salían limpios, y de punta a punta con código 0) y
   medido contra diez repositorios reales: ninguno cambia de salida. Fuera,
-  a sabiendas: comas entrecomilladas que descuadran los campos y padrones
-  sin encabezado.
+  a sabiendas: comas entrecomilladas que descuadran los campos (cierran la
+  tabla en esa fila) y padrones sin encabezado. Tras la revisión, la tabla
+  se cierra en la primera fila con otro número de campos, una fila con el
+  número del encabezado ya no puede reemplazarlo y un empate de separadores
+  descarta el encabezado (antes dependía de `PYTHONHASHSEED`).
 
 ### Lo que encontró la relectura del 2026-11-16
 
