@@ -53,6 +53,23 @@ def _es_campo_completo(linea: str, ini: int, fin: int) -> bool:
 _COMILLAS = "\"'"
 
 
+def _separadores(linea: str, sep: str) -> list[int]:
+    """Posiciones de `sep` FUERA de comillas dobles, como las lee un CSV.
+
+    `"Apellido, Nombre",92988084494` son dos campos, no tres: contar la coma
+    de adentro descuadraba la fila, y como una fila descuadrada cierra la
+    tabla, el resto del padrón salía limpio. Sólo cuentan las comillas
+    dobles: el apóstrofo vive dentro de nombres (O'Neil) y no delimita.
+    """
+    posiciones, dentro = [], False
+    for i, c in enumerate(linea):
+        if c == '"':
+            dentro = not dentro
+        elif c == sep and not dentro:
+            posiciones.append(i)
+    return posiciones
+
+
 def encabezado_con_contexto(
     linea: str, contexto: re.Pattern[str], patron: re.Pattern[str],
 ) -> tuple[str, int, frozenset[int]] | None:
@@ -76,12 +93,13 @@ def encabezado_con_contexto(
     # empate al azar — el mismo archivo daba código 0 o 1 según la corrida.
     # Con dos separadores igual de frecuentes no se sabe cuál delimita, así
     # que la línea no es encabezado.
-    conteos = sorted(((linea.count(s), s) for s in _SEPARADORES),
+    conteos = sorted(((len(_separadores(linea, s)), s) for s in _SEPARADORES),
                      key=lambda par: par[0], reverse=True)
     (n, sep), (n2, _) = conteos[0], conteos[1]
     if not n or n == n2:
         return None
-    celdas = linea.split(sep)
+    cortes = [-1] + _separadores(linea, sep) + [len(linea)]
+    celdas = [linea[a + 1:b] for a, b in zip(cortes, cortes[1:])]
     columnas = frozenset(i for i, c in enumerate(celdas) if contexto.search(c))
     if not columnas:
         return None
@@ -103,12 +121,12 @@ def avanzar_encabezado(
     La primera línea con otro número de campos cierra la tabla: el
     encabezado deja de valer. Sin esto, la firma `def alta(nss, folio):`
     quedaba de encabezado hasta el final del archivo y cualquier
-    `92988084494, 1` de más abajo heredaba el contexto. El costo: en un
-    padrón con una coma entrecomillada en una celda, las filas que siguen a
-    esa se pierden — igual que antes de que existiera esta regla.
+    `92988084494, 1` de más abajo heredaba el contexto. Los campos se
+    cuentan fuera de comillas dobles (`_separadores`), así que una celda
+    `"Apellido, Nombre"` no descuadra la fila ni cierra la tabla.
     """
     if encabezado is not None:
-        if linea.count(encabezado[0]) + 1 == encabezado[1]:
+        if len(_separadores(linea, encabezado[0])) + 1 == encabezado[1]:
             return encabezado, False
         encabezado = None
     if hay_contexto:
@@ -128,16 +146,16 @@ def en_columna_con_contexto(
     Las tres condiciones son la defensa contra el ruido que la regla de
     contexto existe para evitar: la columna de al lado (un folio) no hereda
     nada, la prosa que cae debajo del CSV no tiene la forma de la fila, y un
-    número pegado a otro texto dentro de la celda no es la celda. Si una
-    coma entrecomillada descuadra los campos, la fila se pierde — igual que
-    antes de esta regla, no peor.
+    número pegado a otro texto dentro de la celda no es la celda. Los
+    campos y la columna se cuentan fuera de comillas dobles.
     """
     if encabezado is None:
         return False
     sep, campos, columnas = encabezado
-    if linea.count(sep) + 1 != campos:
+    cortes = _separadores(linea, sep)
+    if len(cortes) + 1 != campos:
         return False
-    if linea[:ini].count(sep) not in columnas:
+    if sum(1 for c in cortes if c < ini) not in columnas:
         return False
     antes = linea[:ini].rstrip(" ").rstrip(_COMILLAS)
     despues = linea[fin:].lstrip(" ").lstrip(_COMILLAS)

@@ -378,11 +378,14 @@ repetía.
   su propio bucle. Reproducido antes de tocarlo (NSS, SSN y CSV
   entrecomillado con `;` salían limpios, y de punta a punta con código 0) y
   medido contra diez repositorios reales: ninguno cambia de salida. Fuera,
-  a sabiendas: comas entrecomilladas que descuadran los campos (cierran la
-  tabla en esa fila) y padrones sin encabezado. Tras la revisión, la tabla
-  se cierra en la primera fila con otro número de campos, una fila con el
-  número del encabezado ya no puede reemplazarlo y un empate de separadores
-  descarta el encabezado (antes dependía de `PYTHONHASHSEED`).
+  a sabiendas: padrones sin encabezado, y un título con el mismo número de
+  campos que el encabezado justo encima de él (`Corte IMSS, 2026` sobre
+  `nombre,nss`), que se queda con el lugar del encabezado real. Tras la
+  revisión, la tabla se cierra en la primera fila con otro número de
+  campos (contados fuera de comillas dobles, así que `"Apellido, Nombre"`
+  es una celda), una fila con el número del encabezado ya no puede
+  reemplazarlo y un empate de separadores descarta el encabezado (antes
+  dependía de `PYTHONHASHSEED`).
 
 ### Lo que encontró la relectura del 2026-11-16
 

@@ -4896,3 +4896,13 @@ class ElPadronConEncabezado(unittest.TestCase):
                   "\n"
                   "92988084494, 1\n")
         self.assertFalse(list(self._det("nss").buscar(codigo, "alta.py")))
+
+    def test_coma_entrecomillada_no_cierra_la_tabla(self):
+        # `"Apellido, Nombre"` es UNA celda. Contar su coma descuadraba la
+        # fila, la fila descuadrada cerraba la tabla y el resto del padrón
+        # salía limpio.
+        csv = ('nombre,nss\n'
+               '"Apellido, Nombre",92988084494\n'
+               'Persona Dos,92988084494\n')
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2, 3])

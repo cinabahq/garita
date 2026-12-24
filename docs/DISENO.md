@@ -96,10 +96,11 @@ campos: la columna de al lado no hereda nada, ni la prosa que caiga debajo.
 La tabla termina en la primera línea con otro número de campos, y una fila
 con el número de campos del encabezado es dato aunque nombre el contexto en
 otra celda: así ni una firma de función queda de encabezado hasta el final
-del archivo, ni una fila con la celda vacía desplaza la columna.
-Lo que queda fuera se paga a sabiendas: un CSV con comas entrecomilladas
-que descuadran los campos (desde esa fila, porque cierra la tabla), o un
-padrón sin encabezado, siguen sin verse con esos detectores.
+del archivo, ni una fila con la celda vacía desplaza la columna. Los campos
+se cuentan fuera de comillas dobles, como los lee un CSV.
+Lo que queda fuera se paga a sabiendas: un padrón sin encabezado, o uno con
+un título encima que tiene su mismo número de campos (`Corte IMSS, 2026`
+sobre `nombre,nss`), siguen sin verse con esos detectores.
 
 ---
 
