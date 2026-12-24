@@ -45,7 +45,7 @@ Garita es eso que faltaba.
 | `curp` | CURP | **Dígito verificador** + fecha + catálogo de entidades |
 | `rfc` | RFC | **Dígito verificador** (módulo 11) + fecha |
 | `clabe` | CLABE interbancaria | **Dígito de control** (3-7-1, módulo 10) |
-| `nss` | NSS del IMSS | **Luhn** + exige contexto léxico en la línea |
+| `nss` | NSS del IMSS | **Luhn** + exige contexto léxico en la línea o en el encabezado de su columna |
 | `telefono` | Teléfono mexicano de 10 dígitos | **Lada asignada en el PNN del IFT** + prefijo, separadores o contexto |
 | *(otros 15 países)* | CPF, CUIT, RUT, NIT, DNI, IBAN, SSN, RIF… | Ver la tabla de países más abajo |
 | `secretos` | JWT, llaves privadas, tokens, URLs con contraseña | Estructura completa, no fragmentos |
@@ -125,6 +125,9 @@ país**. Hoy son dieciséis:
 | 🇻🇪 Venezuela | RIF (contiene la cédula) | módulo 11 |
 | 🇵🇾 Paraguay | RUC (es la cédula + dígito) | módulo 11 de la SET + contexto |
 | 🇬🇹 Guatemala | NIT | módulo 11 de la SAT (FEL) + contexto |
+
+«Contexto» es la palabra que nombra el dato en la misma línea o, en una
+tabla delimitada (`,` `;` tabulador `|`), en el encabezado de su columna.
 
 Agregar otro es un archivo, no una rama — comparten motor, exenciones y
 pruebas, así que un arreglo llega a todos el mismo día.

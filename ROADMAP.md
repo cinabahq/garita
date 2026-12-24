@@ -367,10 +367,25 @@ repetía.
 
 ### Lo que sigue abierto de los países
 
-- [ ] Un padrón exportado pelado no lo ve ningún detector, contra lo que
+- [x] Un padrón exportado pelado no lo ve ningún detector, contra lo que
   promete `DISENO.md:88-93` — `_comun.py:193`. El plural NO lo arregla: el
   encabezado de un CSV va en la línea de arriba y `exige_contexto` pide la
-  palabra en la MISMA línea.
+  palabra en la MISMA línea. *Saldado el **2026-12-23**:* el encabezado de
+  una tabla delimitada (`,` `;` tabulador `|`) pone el contexto de SU
+  columna, y sólo para la celda completa en filas con el mismo número de
+  campos. Aplica al `buscador` compartido —los detectores con
+  `exige_contexto` y los de `exige_refuerzo`— y al NSS mexicano, que tiene
+  su propio bucle. Reproducido antes de tocarlo (NSS, SSN y CSV
+  entrecomillado con `;` salían limpios, y de punta a punta con código 0) y
+  medido contra diez repositorios reales: ninguno cambia de salida. Fuera,
+  a sabiendas: padrones sin encabezado, y un título con el mismo número de
+  campos que el encabezado justo encima de él (`Corte IMSS, 2026` sobre
+  `nombre,nss`), que se queda con el lugar del encabezado real. Tras la
+  revisión, la tabla se cierra en la primera fila con otro número de
+  campos (contados fuera de comillas dobles, así que `"Apellido, Nombre"`
+  es una celda), una fila con el número del encabezado ya no puede
+  reemplazarlo y un empate de separadores descarta el encabezado (antes
+  dependía de `PYTHONHASHSEED`).
 
 ### Lo que encontró la relectura del 2026-11-16
 

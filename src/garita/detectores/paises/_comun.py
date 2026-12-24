@@ -34,7 +34,8 @@ SEPARADORES = re.compile(r"[.\-\s/]")
 _ES_NUMERO = re.compile(r"[0-9][.,][0-9]|[eE][+-]?\d|0[xXbBo]")
 
 
-_SEPARA_CAMPO = frozenset(",;\t|")
+_SEPARADORES = (",", ";", "\t", "|")
+_SEPARA_CAMPO = frozenset(_SEPARADORES)
 
 
 def _es_campo_completo(linea: str, ini: int, fin: int) -> bool:
@@ -47,6 +48,119 @@ def _es_campo_completo(linea: str, ini: int, fin: int) -> bool:
     izq = not antes or antes[-1] in _SEPARA_CAMPO
     der = not despues or despues[0] in _SEPARA_CAMPO
     return izq and der
+
+
+_COMILLAS = "\"'"
+
+
+def _separadores(linea: str, sep: str) -> list[int]:
+    """Posiciones de `sep` FUERA de comillas dobles, como las lee un CSV.
+
+    `"Apellido, Nombre",92988084494` son dos campos, no tres: contar la coma
+    de adentro descuadraba la fila, y como una fila descuadrada cierra la
+    tabla, el resto del padrón salía limpio. Sólo cuentan las comillas
+    dobles: el apóstrofo vive dentro de nombres (O'Neil) y no delimita.
+    """
+    posiciones, dentro = [], False
+    for i, c in enumerate(linea):
+        if c == '"':
+            dentro = not dentro
+        elif c == sep and not dentro:
+            posiciones.append(i)
+    return posiciones
+
+
+def encabezado_con_contexto(
+    linea: str, contexto: re.Pattern[str], patron: re.Pattern[str],
+) -> tuple[str, int, frozenset[int]] | None:
+    """¿La línea es el encabezado de una tabla delimitada que nombra columnas?
+
+    Devuelve el separador, el número de campos y las columnas cuya celda
+    casa el contexto. Un padrón exportado lleva la palabra UNA vez, arriba,
+    y las filas debajo no la repiten: sin esto, los detectores que exigen
+    contexto en la línea no veían la forma en que de verdad viaja una lista
+    de NSS o de SSN.
+
+    Una línea que ya trae un identificador de la forma buscada no es
+    encabezado: es una fila con la palabra en ella, y esa ya dispara por sí
+    sola. Contarla como encabezado movería la columna a la que se le
+    concede el contexto.
+    """
+    if patron.search(linea):
+        return None
+    # Orden fijo y empate descartado: `_SEPARA_CAMPO` es un frozenset, cuyo
+    # orden cambia con PYTHONHASHSEED, y un `max` sobre él resolvía el
+    # empate al azar — el mismo archivo daba código 0 o 1 según la corrida.
+    # Con dos separadores igual de frecuentes no se sabe cuál delimita, así
+    # que la línea no es encabezado.
+    conteos = sorted(((len(_separadores(linea, s)), s) for s in _SEPARADORES),
+                     key=lambda par: par[0], reverse=True)
+    (n, sep), (n2, _) = conteos[0], conteos[1]
+    if not n or n == n2:
+        return None
+    cortes = [-1] + _separadores(linea, sep) + [len(linea)]
+    celdas = [linea[a + 1:b] for a, b in zip(cortes, cortes[1:])]
+    columnas = frozenset(i for i, c in enumerate(celdas) if contexto.search(c))
+    if not columnas:
+        return None
+    return sep, len(celdas), columnas
+
+
+def avanzar_encabezado(
+    linea: str, hay_contexto: bool,
+    encabezado: tuple[str, int, frozenset[int]] | None,
+    contexto: re.Pattern[str], patron: re.Pattern[str],
+) -> tuple[tuple[str, int, frozenset[int]] | None, bool]:
+    """El encabezado vigente después de leer `linea`, y si `linea` lo es.
+
+    Una fila con el número de campos del encabezado vigente es DATO, aunque
+    nombre el contexto en otra celda y traiga vacía la del identificador
+    (`Persona Cero,,IMSS` bajo `nombre,nss,institucion`): tomarla por
+    encabezado movía la columna y el resto del padrón salía limpio.
+
+    La primera línea con otro número de campos cierra la tabla: el
+    encabezado deja de valer. Sin esto, la firma `def alta(nss, folio):`
+    quedaba de encabezado hasta el final del archivo y cualquier
+    `92988084494, 1` de más abajo heredaba el contexto. Los campos se
+    cuentan fuera de comillas dobles (`_separadores`), así que una celda
+    `"Apellido, Nombre"` no descuadra la fila ni cierra la tabla.
+    """
+    if encabezado is not None:
+        if len(_separadores(linea, encabezado[0])) + 1 == encabezado[1]:
+            return encabezado, False
+        encabezado = None
+    if hay_contexto:
+        nuevo = encabezado_con_contexto(linea, contexto, patron)
+        if nuevo is not None:
+            return nuevo, True
+    return None, False
+
+
+def en_columna_con_contexto(
+    linea: str, ini: int, fin: int,
+    encabezado: tuple[str, int, frozenset[int]] | None,
+) -> bool:
+    """¿La coincidencia es la celda COMPLETA de una columna que el encabezado
+    nombra, en una fila con el mismo número de campos?
+
+    Las tres condiciones son la defensa contra el ruido que la regla de
+    contexto existe para evitar: la columna de al lado (un folio) no hereda
+    nada, la prosa que cae debajo del CSV no tiene la forma de la fila, y un
+    número pegado a otro texto dentro de la celda no es la celda. Los
+    campos y la columna se cuentan fuera de comillas dobles.
+    """
+    if encabezado is None:
+        return False
+    sep, campos, columnas = encabezado
+    cortes = _separadores(linea, sep)
+    if len(cortes) + 1 != campos:
+        return False
+    if sum(1 for c in cortes if c < ini) not in columnas:
+        return False
+    antes = linea[:ini].rstrip(" ").rstrip(_COMILLAS)
+    despues = linea[fin:].lstrip(" ").lstrip(_COMILLAS)
+    return ((not antes or antes.endswith(sep))
+            and (not despues or despues.startswith(sep)))
 
 
 def dentro_de_un_numero(linea: str, ini: int, fin: int) -> bool:
@@ -174,10 +288,20 @@ def buscador(
     pasar demasiado, así que la palabra que lo nombre es obligatoria — el
     formato no basta, porque tres-dos-cuatro con guiones también es un
     número de parte o un folio.
+
+    El contexto también lo pone el ENCABEZADO de una tabla delimitada, pero
+    sólo para la celda completa de la columna que nombra: ver
+    `en_columna_con_contexto`.
     """
     def buscar(texto: str, archivo: str) -> Iterator[Hallazgo]:
+        encabezado = None
         for i, linea in enumerate(texto.splitlines(), 1):
             hay_contexto = bool(contexto.search(linea)) if contexto else False
+            if contexto is not None:
+                encabezado, es_encabezado = avanzar_encabezado(
+                    linea, hay_contexto, encabezado, contexto, patron)
+                if es_encabezado:
+                    continue
             for m in patron.finditer(linea):
                 bruto = m.group(0)
                 v = limpio(bruto)
@@ -185,13 +309,15 @@ def buscador(
                     continue
                 if dentro_de_un_numero(linea, m.start(), m.end()):
                     continue
-                if exige_contexto and not hay_contexto:
+                con_contexto = hay_contexto or en_columna_con_contexto(
+                    linea, m.start(), m.end(), encabezado)
+                if exige_contexto and not con_contexto:
                     continue
                 if exige_refuerzo:
                     # Un punto decimal no cuenta como formato de identificador:
                     # sólo guiones, espacios o barras.
                     con_formato = bool(re.search(r"[-\s/]", bruto.strip()))
-                    if not (con_formato or hay_contexto):
+                    if not (con_formato or con_contexto):
                         continue
                 sev = "aviso" if dentro_de_url(linea, m.start()) else "error"
                 yield hallazgo(archivo, i, detector, v, por_que, severidad=sev)

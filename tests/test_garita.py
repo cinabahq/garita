@@ -4779,3 +4779,130 @@ class LaClaveQueGaritaNoConoce(unittest.TestCase):
         # Contrapeso: pasa también contra el código anterior.
         self.assertEqual(getattr(cfg, "claves_desconocidas", []), [])
         self.assertNotIn("no conoce", salida)
+
+
+class ElPadronConEncabezado(unittest.TestCase):
+    """ROADMAP §3, «un padrón exportado pelado no lo ve ningún detector».
+
+    Los detectores que exigen contexto lo buscaban sólo en la MISMA línea, y
+    un CSV lleva la palabra una sola vez: en el encabezado. El padrón —la
+    forma en que de verdad viaja una lista de NSS o de SSN— salía limpio. La
+    columna que el encabezado nombra cuenta como contexto, pero sólo para la
+    celda COMPLETA de esa columna en una fila con el mismo número de campos:
+    lo demás sigue exigiendo la palabra en su línea."""
+
+    def _det(self, nombre):
+        from garita.detectores.paises import cargar
+        return {d.nombre: d for d in cargar(Config())}[nombre]
+
+    def test_padron_de_nss_bajo_su_encabezado(self):
+        csv = ("nombre,nss,puesto\n"
+               "Persona Uno,92988084494,almacen\n")
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2])
+
+    def test_padron_de_ssn_bajo_su_encabezado(self):
+        # El SSN pasa por el `buscador` compartido, que es el de los nueve
+        # detectores con contexto obligatorio y los de refuerzo.
+        tsv = "id\tSSN\testado\n7\t531882074\tactivo\n"
+        hallados = list(self._det("ssn").buscar(tsv, "padron.tsv"))
+        self.assertEqual([h.linea for h in hallados], [2])
+
+    def test_padron_entrecomillado_y_con_punto_y_coma(self):
+        csv = '"nombre";"nss"\n"Persona Uno";"92988084494"\n'
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2])
+
+    def test_de_punta_a_punta_el_padron_reprueba(self):
+        with repo_temporal({"datos/padron.csv":
+                            "nombre,nss\nPersona Uno,92988084494\n"}) as td:
+            codigo, salida = correr_garita(Path(td))
+        self.assertNotEqual(codigo, 0, salida)
+        self.assertIn("nss", salida)
+
+    # ── Contrapesos: pasan también contra el código anterior ──
+
+    def test_otra_columna_no_hereda_el_contexto(self):
+        # El folio de once dígitos que valida por Luhn vive en la columna de
+        # al lado; el encabezado no lo nombra.
+        csv = "nss,folio\n,92988084494\n"
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+
+    def test_fila_con_otro_numero_de_campos_no_cuenta(self):
+        csv = "nombre,nss\nnota del folio,92988084494,cerrado\n"
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+
+    def test_celda_que_no_es_completa_no_cuenta(self):
+        csv = "nombre,nss\nPersona,folio 92988084494\n"
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+
+    def test_prosa_sin_delimitador_no_cuenta(self):
+        texto = "nombre,nss\nel folio 92988084494 sigue pendiente\n"
+        self.assertFalse(list(self._det("nss").buscar(texto, "x.txt")))
+        texto = "id,ssn\nparte 531882074\n"
+        self.assertFalse(list(self._det("ssn").buscar(texto, "x.txt")))
+
+    # ── Revisión: la fila que se hace pasar por encabezado ──
+
+    def test_fila_que_nombra_el_contexto_no_desplaza_al_encabezado(self):
+        # La fila con el NSS vacío y IMSS en la columna de institución tiene
+        # el número de campos del encabezado: es dato, no un encabezado
+        # nuevo que mueva la columna a la 2.
+        csv = ("nombre,nss,institucion\n"
+               "Persona Cero,,IMSS\n"
+               "Persona Uno,92988084494,ISSSTE\n"
+               "Persona Tres,92988084494,ISSSTE\n")
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [3, 4])
+
+    def test_fila_que_nombra_el_contexto_mas_abajo(self):
+        csv = ("nombre,nss,institucion\n"
+               "Persona Uno,92988084494,ISSSTE\n"
+               "Persona Dos,,IMSS\n"
+               "Persona Tres,92988084494,ISSSTE\n")
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2, 4])
+        tsv = "id\tSSN\tnota\n7\t531882074\tok\n8\t\tsin SSN\n9\t531882074\tok\n"
+        hallados = list(self._det("ssn").buscar(tsv, "padron.tsv"))
+        self.assertEqual([h.linea for h in hallados], [2, 4])
+
+    def test_empate_de_separadores_no_depende_de_la_semilla(self):
+        # Coma y tabulador una vez cada uno: no se sabe cuál delimita, así
+        # que no hay encabezado — en TODAS las semillas de hash, no en la
+        # mitad. Corre en procesos aparte porque la semilla se fija al
+        # arrancar el intérprete.
+        codigo = (
+            "from garita.config import Config\n"
+            "from garita.detectores.paises import cargar\n"
+            "d = {x.nombre: x for x in cargar(Config())}['nss']\n"
+            "t = 'nombre (apellido, nombre)\\tnss\\nUno Dos\\t92988084494\\n'\n"
+            "print([h.linea for h in d.buscar(t, 'x.tsv')])\n")
+        raiz = Path(__file__).resolve().parent.parent / "src"
+        salidas = set()
+        for semilla in range(8):
+            entorno = dict(os.environ, PYTHONHASHSEED=str(semilla),
+                           PYTHONPATH=str(raiz))
+            r = subprocess.run([sys.executable, "-c", codigo], env=entorno,
+                               capture_output=True, text=True, check=True)
+            salidas.add(r.stdout.strip())
+        self.assertEqual(salidas, {"[]"})
+
+    def test_el_encabezado_se_cierra_con_la_primera_fila_distinta(self):
+        # La firma de una función tiene la forma de un encabezado; el cuerpo
+        # no tiene su número de campos y la cierra.
+        codigo = ("def alta(nss, folio):\n"
+                  "    registro = nuevo()\n"
+                  "    return registro\n"
+                  "\n"
+                  "92988084494, 1\n")
+        self.assertFalse(list(self._det("nss").buscar(codigo, "alta.py")))
+
+    def test_coma_entrecomillada_no_cierra_la_tabla(self):
+        # `"Apellido, Nombre"` es UNA celda. Contar su coma descuadraba la
+        # fila, la fila descuadrada cerraba la tabla y el resto del padrón
+        # salía limpio.
+        csv = ('nombre,nss\n'
+               '"Apellido, Nombre",92988084494\n'
+               'Persona Dos,92988084494\n')
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2, 3])
