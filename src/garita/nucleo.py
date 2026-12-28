@@ -172,12 +172,17 @@ MAX_BYTES = 2_000_000
 
 
 def archivos_versionados(raiz: Path) -> list[str]:
-    """Lo que git rastrea, sin lo binario."""
+    """Lo que git rastrea, sin lo binario, una vez por ruta.
+
+    En un índice sin fusionar `git ls-files` nombra la ruta una vez POR
+    ETAPA (base, nuestra, suya): sin quitar los repetidos, el archivo se
+    revisaba tres veces y cada hallazgo salía triplicado.
+    """
     salida = subprocess.run(
         ["git", "ls-files", "-z"],
         cwd=raiz, capture_output=True, check=True,
     ).stdout.decode("utf-8", "surrogateescape")
-    return [f for f in salida.split("\0") if f]
+    return list(dict.fromkeys(f for f in salida.split("\0") if f))
 
 
 # Más de tres entradas con el mismo motivo merecen revisión humana.
@@ -719,8 +724,17 @@ def revisar(
                     entrada = subprocess.run(
                         ["git", "--literal-pathspecs", "ls-files", "--stage",
                          "-z", "--", original], cwd=raiz, capture_output=True)
+                    # Etapa distinta de 0: el índice no tiene UNA versión
+                    # de la ruta sino la base, la nuestra y la suya, y
+                    # `:ruta` no existe. Se dice qué pasa en vez del
+                    # genérico «no se pudo leer».
+                    etapas = {e.split(b"\t", 1)[0].rsplit(b" ", 1)[-1]
+                              for e in entrada.stdout.split(b"\0") if e}
                     if not entrada.stdout.startswith(b"160000 "):
-                        res.ilegibles.append((rel, "no se pudo leer del índice"))
+                        res.ilegibles.append((rel, (
+                            "conflicto sin resolver en el índice; resuélvelo "
+                            "y vuelve a correr" if etapas - {b"0"}
+                            else "no se pudo leer del índice")))
                 res.archivos_omitidos += 1
                 continue
             revisable, motivo = ruta_revisable(Path(rel))

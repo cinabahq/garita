@@ -743,6 +743,47 @@ class LoQueNoSePudoMirar(unittest.TestCase):
             self.assertEqual(codigo, 2, salida)
             self.assertIn("otro.txt", salida)
 
+    @staticmethod
+    def _conflicto(raiz, ruta, versiones):
+        """Deja `ruta` sin fusionar en el índice: una entrada por etapa
+        (1 base, 2 nuestra, 3 suya), como la deja un `git merge` fallido."""
+        lineas = []
+        for etapa, cuerpo in enumerate(versiones, 1):
+            sha = subprocess.check_output(
+                ["git", "hash-object", "-w", "--stdin"],
+                input=cuerpo.encode(), cwd=raiz).decode().strip()
+            lineas.append(f"100644 {sha} {etapa}\t{ruta}\n")
+        subprocess.run(["git", "update-index", "--index-info"],
+                       input="".join(lineas).encode(), cwd=raiz, check=True)
+
+    def test_conflicto_sin_resolver_se_reporta_una_vez(self):
+        # `git ls-files` nombra la ruta una vez POR ETAPA y `:ruta` no
+        # existe en un índice sin fusionar: salía «no se pudo leer del
+        # índice» tres veces por el mismo archivo, sin decir por qué.
+        with repo_temporal({"ok.txt": "hola\n"}) as td:
+            raiz = Path(td)
+            self._conflicto(raiz, "f.txt", ["a\n", "b\n", "c\n"])
+            codigo, salida = correr_garita(raiz)
+        self.assertEqual(codigo, 2, salida)
+        self.assertEqual(salida.count("f.txt"), 1, salida)
+        self.assertIn("conflicto sin resolver", salida)
+        self.assertNotIn("no se pudo leer del índice", salida)
+
+    def test_conflicto_en_disco_no_triplica_los_hallazgos(self):
+        # Preexistente, misma causa: con el archivo en disco, cada etapa
+        # lo revisaba de nuevo y un secreto salía tres veces.
+        secreto = "token ghp_0123456789abcdefghijABCDEFGHIJ012345\n"
+        with repo_temporal({"ok.txt": "hola\n"}) as td:
+            raiz = Path(td)
+            self._conflicto(raiz, "f.txt", ["a\n", "b\n", secreto])
+            (raiz / "f.txt").write_text(secreto, encoding="utf-8")
+            codigo, salida = correr_garita(raiz)
+        self.assertEqual(codigo, 1, salida)
+        # Se cuentan las líneas del hallazgo en la terminal, no el nombre
+        # del detector: en Actions también sale la anotación `::error`.
+        self.assertEqual(salida.count("✗ línea 1  llave_proveedor"), 1, salida)
+        self.assertIn("2 archivos revisados", salida)
+
     @unittest.skipIf(os.name == "nt", "git en Windows exige nombres Unicode")
     def test_nombre_no_utf8_en_el_indice(self):
         with repo_temporal({"ok.txt": "hola\n"}) as td:
