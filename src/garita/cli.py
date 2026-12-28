@@ -290,10 +290,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if base is not None:
         nuevos, conocidos = base.filtrar(res.hallazgos)
-        # Sobre archivos sueltos (pre-commit) no se acusa deuda pagada: las
-        # entradas de los archivos que no se revisaron parecerían pagadas
-        # sin estarlo.
-        pagadas = base.obsoletas(res.hallazgos) if not args.archivos else []
+        # Una revisión parcial no demuestra que se haya pagado la deuda.
+        parcial = args.archivos or listas_ausentes or res.ilegibles
+        pagadas = [] if parcial else base.obsoletas(res.hallazgos)
     else:
         nuevos, conocidos, pagadas = list(res.hallazgos), [], []
 
@@ -528,24 +527,18 @@ def _congelar(args, cfg, detectores, raiz: Path, ruta_lb: Path,
 
     base = construir_linea_base(res.hallazgos, fecha=date.today().isoformat())
 
+    # Una revisión parcial podría borrar deuda aunque queden otros hallazgos.
+    incompleta = list(listas_ausentes) + [a for a, _ in res.ilegibles]
+    if incompleta and ruta_lb.is_file():
+        print("Garita: no congelo nada y NO toco la línea base: esta "
+              "revisión quedó incompleta.", file=sys.stderr)
+        print(f"  Sin revisar: {', '.join(incompleta[:5])}.",
+              file=sys.stderr)
+        print("  Corre «--linea-base» donde la revisión sea completa.",
+              file=sys.stderr)
+        return 2
+
     if base.total == 0:
-        # «Limpio» y «no se pudo mirar todo» no son lo mismo. Con una fuente
-        # opcional ausente —el mecanismo que existe para la lista
-        # gitignoreada que sólo vive donde se necesita— el detector no corre
-        # en esa máquina, así que cero hallazgos NO significa deuda pagada:
-        # significa revisión incompleta. Borrar ahí la línea base commiteada
-        # tira el trabajo de todos y lo anuncia como un logro.
-        incompleta = list(listas_ausentes) + [a for a, _ in res.ilegibles]
-        if incompleta and ruta_lb.is_file():
-            print("Garita: no congelo nada y NO toco la línea base: esta "
-                  "revisión quedó incompleta.", file=sys.stderr)
-            print(f"  Sin revisar: {', '.join(incompleta[:5])}.",
-                  file=sys.stderr)
-            print("  Cero hallazgos aquí no quiere decir que la deuda esté "
-                  "pagada; quiere decir que no se miró todo. Corre "
-                  "«--linea-base» donde la revisión sea completa.",
-                  file=sys.stderr)
-            return 2
         print("Garita: nada que congelar — el repositorio está limpio.")
         if ruta_lb.is_file():
             # Se BORRA, no se sugiere borrar. Dejarlo era un no-op con
