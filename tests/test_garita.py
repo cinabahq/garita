@@ -4945,3 +4945,26 @@ class ElPadronConEncabezado(unittest.TestCase):
                'Persona Dos,92988084494\n')
         hallados = list(self._det("nss").buscar(csv, "padron.csv"))
         self.assertEqual([h.linea for h in hallados], [2, 3])
+
+    def test_espacio_antes_de_las_comillas_sigue_siendo_la_celda(self):
+        # `Ana, "92988084494"` es la forma de muchos exportadores: espacio
+        # tras la coma y el valor entre comillas. Se recortaban espacios y
+        # LUEGO comillas, así que el espacio de afuera quedaba y la celda
+        # no contaba como completa. El tabulador igual, cuando no delimita.
+        csv = 'nombre,nss\nAna, "92988084494"\nBeto,"92988084494" \n'
+        hallados = list(self._det("nss").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2, 3])
+        csv = 'nombre;ssn\nAna;\t"531882074"\t\n'
+        hallados = list(self._det("ssn").buscar(csv, "padron.csv"))
+        self.assertEqual([h.linea for h in hallados], [2])
+
+    def test_el_relleno_no_salta_a_la_columna_de_al_lado(self):
+        # Contrapeso: en un TSV el tabulador es el separador, no relleno;
+        # el número de la columna que el encabezado no nombra sigue sin
+        # heredar nada, aun entre comillas y espacios.
+        tsv = 'ssn\tfolio\n\t "531882074"\n'
+        self.assertFalse(list(self._det("ssn").buscar(tsv, "x.tsv")))
+        csv = 'nss,folio\n, "92988084494"\n'
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+        csv = 'nombre,nss\nAna, "folio 92988084494"\n'
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))

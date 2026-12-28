@@ -52,6 +52,7 @@ def _es_campo_completo(linea: str, ini: int, fin: int) -> bool:
 
 
 _COMILLAS = "\"'"
+_RELLENO_DE_CELDA = frozenset(" \t" + _COMILLAS)
 
 
 def _separadores(linea: str, sep: str) -> list[int]:
@@ -175,15 +176,16 @@ def en_columna_con_contexto(
         return False
     celda_ini = cortes[columna - 1] + 1 if columna else 0
     celda_fin = cortes[columna] if columna < len(cortes) else len(linea)
+    # Espacio, tabulador y comillas, en cualquier orden y a los dos lados:
+    # `Ana, "92988084494"` —espacio tras la coma, valor entrecomillado— es
+    # la forma de muchos exportadores, y recortar espacios y LUEGO comillas
+    # dejaba el espacio de afuera. No se sale de la celda, así que en un
+    # TSV el tabulador que separa nunca cuenta como relleno.
     a = ini
-    while a > celda_ini and linea[a - 1] == " ":
-        a -= 1
-    while a > celda_ini and linea[a - 1] in _COMILLAS:
+    while a > celda_ini and linea[a - 1] in _RELLENO_DE_CELDA:
         a -= 1
     b = fin
-    while b < celda_fin and linea[b] == " ":
-        b += 1
-    while b < celda_fin and linea[b] in _COMILLAS:
+    while b < celda_fin and linea[b] in _RELLENO_DE_CELDA:
         b += 1
     return a == celda_ini and b == celda_fin
 
