@@ -15,7 +15,7 @@ La lista NO se invento ni se aproximo: viene de la descarga publica del
 PNN en sns.ift.org.mx. Para actualizarla: scripts/actualizar_ladas.py
 (reescribe este archivo completo; no lo edites a mano).
 
-Corte de los datos: pnn_Publico_02_08_2026.csv (2 de agosto de 2026).
+Corte de los datos: pnn_Publico_13_12_2026.csv (2026-12-14).
 413 ladas: 33, 55, 56 y 81 de dos digitos, el resto de tres.
 """
 
