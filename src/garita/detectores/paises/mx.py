@@ -351,7 +351,7 @@ def _buscar_nss(texto: str, archivo: str) -> Iterator[Hallazgo]:
     encabezado = None
     for i, linea in enumerate(texto.splitlines(), 1):
         hay_contexto = bool(_CONTEXTO_NSS.search(linea))
-        encabezado, es_encabezado = avanzar_encabezado(
+        encabezado, es_encabezado, cortes = avanzar_encabezado(
             linea, hay_contexto, encabezado, _CONTEXTO_NSS, _NSS)
         if es_encabezado or not (hay_contexto or encabezado):
             continue
@@ -360,7 +360,7 @@ def _buscar_nss(texto: str, archivo: str) -> Iterator[Hallazgo]:
             if not nss_valido(v) or _nss_es_relleno(v):
                 continue
             if not (hay_contexto or en_columna_con_contexto(
-                    linea, m.start(), m.end(), encabezado)):
+                    linea, m.start(), m.end(), encabezado, cortes)):
                 continue
             yield _hallazgo(archivo, i, "nss", v,
                             "Es un número de seguridad social válido, "

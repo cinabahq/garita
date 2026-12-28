@@ -847,6 +847,35 @@ class NoCuelgaElCi(unittest.TestCase):
                         f"40× de línea costó {largo / max(corto, 1e-6):.0f}× "
                         f"de tiempo ({corto:.3f}s → {largo:.3f}s)")
 
+    def test_una_fila_larga_bajo_un_encabezado_no_es_cuadratica(self):
+        # La columna de cada coincidencia se sacaba recorriendo la fila
+        # entera POR coincidencia: una fila de 48 KB con cuatro mil NSS
+        # bajo `nombre,nss` tardaba seis segundos, y a 2 MB (MAX_BYTES)
+        # serían horas. Se mide la forma: cuatro veces más fila no puede
+        # costar dieciséis veces más.
+        import time
+        from garita.detectores.paises import cargar
+        dets = {d.nombre: d for d in cargar(Config())}
+
+        def tarda(nombre, encabezado, valor, largo):
+            fila = valor + " "
+            texto = encabezado + "\nx," + fila * (largo // len(fila)) + "\n"
+            inicio = time.perf_counter()
+            list(dets[nombre].buscar(texto, "padron.csv"))
+            return time.perf_counter() - inicio
+
+        for nombre, encabezado, valor in (
+                ("nss", "nombre,nss", "92988084494"),
+                ("ssn", "nombre,ssn", "531882074")):
+            with self.subTest(detector=nombre):
+                tarda(nombre, encabezado, valor, 12_000)     # calienta
+                corto = tarda(nombre, encabezado, valor, 12_000)
+                largo = tarda(nombre, encabezado, valor, 48_000)
+                self.assertLess(largo, max(corto * 8, 0.5),
+                                f"{nombre}: 4× de fila costó "
+                                f"{largo / max(corto, 1e-6):.0f}× de tiempo "
+                                f"({corto:.3f}s → {largo:.3f}s)")
+
 
 class LosCuatroCanalesDicenLoMismo(unittest.TestCase):
     """v0.25.0: quien mira un canal cree que vio todo."""
@@ -4896,6 +4925,16 @@ class ElPadronConEncabezado(unittest.TestCase):
                   "\n"
                   "92988084494, 1\n")
         self.assertFalse(list(self._det("nss").buscar(codigo, "alta.py")))
+
+    def test_la_coma_entre_comillas_no_es_borde_de_celda(self):
+        # Contrapeso: en `Ana,"Calle 5, 92988084494"` el número vive DENTRO
+        # de una celda con más texto; la coma de adentro no es el borde de
+        # la celda. El borde se busca en los cortes contados fuera de
+        # comillas, igual que el número de campos.
+        csv = 'nombre,nss\nAna,"Calle 5, 92988084494"\n'
+        self.assertFalse(list(self._det("nss").buscar(csv, "x.csv")))
+        tsv = 'nombre\tssn\nAna\t"nota\t531882074"\n'
+        self.assertFalse(list(self._det("ssn").buscar(tsv, "x.tsv")))
 
     def test_coma_entrecomillada_no_cierra_la_tabla(self):
         # `"Apellido, Nombre"` es UNA celda. Contar su coma descuadraba la

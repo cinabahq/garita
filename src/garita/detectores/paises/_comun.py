@@ -21,6 +21,7 @@ conserva y una que se desinstala está casi siempre aquí.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from typing import Iterator
 
 from ...nucleo import Hallazgo
@@ -110,8 +111,13 @@ def avanzar_encabezado(
     linea: str, hay_contexto: bool,
     encabezado: tuple[str, int, frozenset[int]] | None,
     contexto: re.Pattern[str], patron: re.Pattern[str],
-) -> tuple[tuple[str, int, frozenset[int]] | None, bool]:
-    """El encabezado vigente después de leer `linea`, y si `linea` lo es.
+) -> tuple[tuple[str, int, frozenset[int]] | None, bool, list[int] | None]:
+    """El encabezado vigente después de leer `linea`, si `linea` lo es, y
+    los cortes de `linea` con el separador del encabezado vigente.
+
+    Los cortes se devuelven para que `en_columna_con_contexto` no los
+    recalcule por cada coincidencia: recorrer la fila entera por cada NSS
+    hacía cuadrática una fila larga (seis segundos en 48 KB).
 
     Una fila con el número de campos del encabezado vigente es DATO, aunque
     nombre el contexto en otra celda y traiga vacía la del identificador
@@ -126,19 +132,21 @@ def avanzar_encabezado(
     `"Apellido, Nombre"` no descuadra la fila ni cierra la tabla.
     """
     if encabezado is not None:
-        if len(_separadores(linea, encabezado[0])) + 1 == encabezado[1]:
-            return encabezado, False
+        cortes = _separadores(linea, encabezado[0])
+        if len(cortes) + 1 == encabezado[1]:
+            return encabezado, False, cortes
         encabezado = None
     if hay_contexto:
         nuevo = encabezado_con_contexto(linea, contexto, patron)
         if nuevo is not None:
-            return nuevo, True
-    return None, False
+            return nuevo, True, None
+    return None, False, None
 
 
 def en_columna_con_contexto(
     linea: str, ini: int, fin: int,
     encabezado: tuple[str, int, frozenset[int]] | None,
+    cortes: list[int] | None = None,
 ) -> bool:
     """¿La coincidencia es la celda COMPLETA de una columna que el encabezado
     nombra, en una fila con el mismo número de campos?
@@ -148,19 +156,36 @@ def en_columna_con_contexto(
     nada, la prosa que cae debajo del CSV no tiene la forma de la fila, y un
     número pegado a otro texto dentro de la celda no es la celda. Los
     campos y la columna se cuentan fuera de comillas dobles.
+
+    NADA AQUÍ RECORRE LA FILA. `cortes` llega calculado una vez por línea
+    (`avanzar_encabezado`), la columna sale por bisección y los bordes de
+    la celda se comprueban caminando desde la coincidencia: copiar el
+    prefijo o volver a contar separadores por cada coincidencia hacía
+    cuadrática una fila con miles de ellas.
     """
     if encabezado is None:
         return False
     sep, campos, columnas = encabezado
-    cortes = _separadores(linea, sep)
+    if cortes is None:
+        cortes = _separadores(linea, sep)
     if len(cortes) + 1 != campos:
         return False
-    if sum(1 for c in cortes if c < ini) not in columnas:
+    columna = bisect_left(cortes, ini)
+    if columna not in columnas:
         return False
-    antes = linea[:ini].rstrip(" ").rstrip(_COMILLAS)
-    despues = linea[fin:].lstrip(" ").lstrip(_COMILLAS)
-    return ((not antes or antes.endswith(sep))
-            and (not despues or despues.startswith(sep)))
+    celda_ini = cortes[columna - 1] + 1 if columna else 0
+    celda_fin = cortes[columna] if columna < len(cortes) else len(linea)
+    a = ini
+    while a > celda_ini and linea[a - 1] == " ":
+        a -= 1
+    while a > celda_ini and linea[a - 1] in _COMILLAS:
+        a -= 1
+    b = fin
+    while b < celda_fin and linea[b] == " ":
+        b += 1
+    while b < celda_fin and linea[b] in _COMILLAS:
+        b += 1
+    return a == celda_ini and b == celda_fin
 
 
 def dentro_de_un_numero(linea: str, ini: int, fin: int) -> bool:
@@ -294,11 +319,11 @@ def buscador(
     `en_columna_con_contexto`.
     """
     def buscar(texto: str, archivo: str) -> Iterator[Hallazgo]:
-        encabezado = None
+        encabezado, cortes = None, None
         for i, linea in enumerate(texto.splitlines(), 1):
             hay_contexto = bool(contexto.search(linea)) if contexto else False
             if contexto is not None:
-                encabezado, es_encabezado = avanzar_encabezado(
+                encabezado, es_encabezado, cortes = avanzar_encabezado(
                     linea, hay_contexto, encabezado, contexto, patron)
                 if es_encabezado:
                     continue
@@ -310,7 +335,7 @@ def buscador(
                 if dentro_de_un_numero(linea, m.start(), m.end()):
                     continue
                 con_contexto = hay_contexto or en_columna_con_contexto(
-                    linea, m.start(), m.end(), encabezado)
+                    linea, m.start(), m.end(), encabezado, cortes)
                 if exige_contexto and not con_contexto:
                     continue
                 if exige_refuerzo:
