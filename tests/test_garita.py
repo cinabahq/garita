@@ -942,6 +942,26 @@ class LosCuatroCanalesDicenLoMismo(unittest.TestCase):
         self.assertIn("secreta/padron.txt", resumen)
         self.assertNotIn("## ✅", resumen)
 
+    def test_el_plural_de_los_ilegibles_se_conjuga(self):
+        # `pudo` + `ieron` daba «no se pudoieron leer» en la terminal y en
+        # el resumen del job, justo en el aviso que tiene que leerse bien.
+        from garita.nucleo import Resultado
+        from garita.reporte import imprimir, resumen_markdown
+        res = Resultado()
+        res.archivos_revisados = 1
+        res.ilegibles = [("a.txt", "Permission denied"),
+                         ("b.txt", "Permission denied")]
+        buf = io.StringIO()
+        imprimir(res, salida=buf, sin_color=True)
+        for texto in (buf.getvalue(), resumen_markdown(res)):
+            self.assertIn("archivos no se pudieron leer", texto)
+            self.assertNotIn("pudoieron", texto)
+        res.ilegibles = res.ilegibles[:1]
+        buf = io.StringIO()
+        imprimir(res, salida=buf, sin_color=True)
+        for texto in (buf.getvalue(), resumen_markdown(res)):
+            self.assertIn("archivo no se pudo leer", texto)
+
     def test_las_otras_rutas_llegan_al_sarif(self):
         from garita.historial import HallazgoHistorico
         from garita.nucleo import Hallazgo

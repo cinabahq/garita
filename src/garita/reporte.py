@@ -222,7 +222,7 @@ def imprimir(res: Resultado, salida=None, base=None,
             print(n(f"✗ Garita: sin hallazgos en lo que pudo revisar, pero "
                     f"{len(ilegibles)} archivo"
                     f"{'s' if len(ilegibles) != 1 else ''} no se "
-                    f"pudo{'' if len(ilegibles) == 1 else 'ieron'} leer.",
+                    f"{'pudo' if len(ilegibles) == 1 else 'pudieron'} leer.",
                     "rojo"), file=salida)
         elif escaneo_ausente(res):
             # No hubo escaneo. El ✓ de aquí no decía «no encontré nada»,
@@ -416,7 +416,7 @@ def resumen_markdown(res: Resultado, base=None, nuevos=None,
         reservas.append(
             f"**{len(res.ilegibles)} archivo"
             f"{'s' if len(res.ilegibles) != 1 else ''} no se "
-            f"pudo{'' if len(res.ilegibles) == 1 else 'ieron'} leer** "
+            f"{'pudo' if len(res.ilegibles) == 1 else 'pudieron'} leer** "
             f"(permisos o E/S): "
             + ", ".join(f"`{a}`" for a, _ in res.ilegibles[:5]))
     if res.omitidos_grandes:
