@@ -12,4 +12,4 @@ adeudo; jamás la liga entre esa unidad y la persona.
 Hecho con Claude Code (Anthropic).
 """
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"

@@ -165,7 +165,7 @@ guardián.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/cinabahq/garita
-    rev: v1.3.0
+    rev: v1.4.0
     hooks:
       - id: garita
 ```
